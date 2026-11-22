@@ -10,6 +10,10 @@ import sys
 
 KEY = 'EIMEMORY_CAPTURE_QUERY_SCOPES'
 DROPIN = 'eimemory-rpc.service.d/95-release-scope-binding.conf'
+NATIVE_CAPTURE_NAME = 'zzzzzzzz-eimemory-native-capture.conf'
+NATIVE_CAPTURE_SOURCE = 'eimemory-rpc.service.d/' + NATIVE_CAPTURE_NAME
+NIGHTLY_NATIVE_CAPTURE = 'eimemory-nightly.service.d/' + NATIVE_CAPTURE_NAME
+OBSOLETE_MIRROR = 'eimemory-nightly.service.d/95-capture-scope-mirror.conf'
 
 
 def render_capture_dropin(payload: bytes) -> bytes:
@@ -62,6 +66,87 @@ def render_capture_dropin(payload: bytes) -> bytes:
         raise ValueError('capture_scope_dropin_invalid') from None
 
 
+def native_capture_dropin(payload: bytes) -> bytes:
+    """Accept only an existing EnvironmentFile reference. Never copy scope values."""
+    text = payload.decode('utf-8')
+    if len(payload) > 4096 or '\0' in text or '\r' in text or KEY in text:
+        raise ValueError
+    lines = text.splitlines()
+    if lines != ['[Service]', *lines[1:]] or len(lines) != 2:
+        raise ValueError
+    assignment = lines[1]
+    prefix = 'EnvironmentFile='
+    if not assignment.startswith(prefix):
+        raise ValueError
+    path = assignment[len(prefix):]
+    if not path.startswith('/') or any(part == '..' for part in Path(path).parts):
+        raise ValueError
+    if not text.endswith('\n'):
+        raise ValueError
+    return payload
+
+
+def _remove_obsolete_mirror(root: Path) -> None:
+    target = root / OBSOLETE_MIRROR
+    if not target.is_file() or target.is_symlink():
+        return
+    text = target.read_text(errors='replace')
+    if not text.startswith('# eimemory-capture-scope-mirror\n'):
+        return
+    target.unlink()
+
+
+def _sync_native_capture(root: Path, writer, *, check_only: bool) -> None:
+    source = root / NATIVE_CAPTURE_SOURCE
+    if not source.is_file():
+        return
+    expected = native_capture_dropin(source.read_bytes())
+    target = root / NIGHTLY_NATIVE_CAPTURE
+    if not target.exists():
+        if not check_only:
+            _create_mirror(target, expected)
+        return
+
+    def render_existing(current: bytes) -> bytes:
+        native_capture_dropin(current)
+        return expected
+
+    writer.write_payload_refresh(target, render_existing, check_only=check_only)
+
+
+def _create_mirror(target: Path, payload: bytes) -> None:
+    import os
+    target = Path(os.path.abspath(target))
+    directory = os.open('/', os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        parts = target.parent.parts[1:]
+        for index, component in enumerate(parts):
+            try:
+                child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                dir_fd=directory)
+            except FileNotFoundError:
+                if index != len(parts) - 1:
+                    raise
+                os.mkdir(component, 0o755, dir_fd=directory)
+                child = os.open(component, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW,
+                                dir_fd=directory)
+            os.close(directory)
+            directory = child
+        parent = os.fstat(directory)
+        if parent.st_uid not in {os.geteuid(), 0} or parent.st_mode & 0o022:
+            raise RuntimeError('capture_scope_dropin_invalid')
+        fd = os.open(target.name, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                     0o600, dir_fd=directory)
+        try:
+            os.write(fd, payload)
+            os.fsync(fd)
+        finally:
+            os.close(fd)
+        os.fsync(directory)
+    finally:
+        os.close(directory)
+
+
 def repair_capture_dropin(root: Path, *, check_only: bool = False) -> dict:
     # Load the fixed reviewed sibling even under python -I. No PATH import or
     # live release/config is used as executable input.
@@ -72,8 +157,13 @@ def repair_capture_dropin(root: Path, *, check_only: bool = False) -> dict:
     target = root / DROPIN
     configured = writer.write_payload_refresh(target, render_capture_dropin,
         check_only=check_only, missing_ok=True)
-    if not configured:
+    if not check_only:
+        _remove_obsolete_mirror(root)
+    if not configured and not (root / NATIVE_CAPTURE_SOURCE).is_file():
         # Do not create an allowlist or enable capture on an unconfigured host.
+        return {'capture_scope_dropin': 'not_configured'}
+    _sync_native_capture(root, writer, check_only=check_only)
+    if not configured:
         return {'capture_scope_dropin': 'not_configured'}
     return {'capture_scope_dropin': 'validated' if check_only else 'rendered'}
 

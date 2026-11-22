@@ -197,6 +197,20 @@ def test_existing_binding_without_capture_policy_stays_unconfigured(tmp_path):
     repair_capture_dropin(tmp_path)
     assert target.stat().st_ino == before.st_ino
     assert KEY not in target.read_text()
+    assert not (tmp_path / 'eimemory-nightly.service.d').exists()
+
+
+def test_nightly_uses_existing_capture_file_without_copying_scopes(tmp_path):
+    from deploy.repair_capture_scope_dropin import NIGHTLY_NATIVE_CAPTURE, repair_capture_dropin
+    source = tmp_path / 'eimemory-rpc.service.d/zzzzzzzz-eimemory-native-capture.conf'
+    source.parent.mkdir()
+    source.write_text('[Service]\nEnvironmentFile=/etc/eimemory/native-capture.env\n')
+    source.chmod(0o644)
+    repair_capture_dropin(tmp_path)
+    nightly = tmp_path / NIGHTLY_NATIVE_CAPTURE
+    assert nightly.read_text() == source.read_text()
+    assert 'EIMEMORY_CAPTURE_QUERY_SCOPES' not in nightly.read_text()
+    assert not (tmp_path / 'eimemory-nightly.service.d/95-capture-scope-mirror.conf').exists()
 
 
 @pytest.mark.parametrize('phase', ['parent_metadata', 'after_stage', 'replace'])
