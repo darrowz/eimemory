@@ -759,27 +759,39 @@ def check_l5_readiness(runtime: Any, scope: Mapping[str, Any]) -> CheckResult:
     if not isinstance(report, dict):
         return CheckResult(SKIP, "L5 readiness returned a non-dict", metrics={"type": type(report).__name__})
 
-    if str(report.get("schema_version") or "") == "l5_readiness.v3":
+    schema_version = str(report.get("schema_version") or "")
+    if schema_version in {"l5_readiness.v3", "l5_readiness.v4"}:
         assessment = report.get("assessment") if isinstance(report.get("assessment"), dict) else {}
+        gaps = [str(item) for item in (report.get("gaps") or []) if str(item).strip()]
+        label = "v4" if schema_version.endswith(".v4") else "v3"
         metrics = {
+            "schema_version": schema_version,
             "reader_mode": str(report.get("reader_mode") or "v3"),
             "profile_key": str(report.get("profile_key") or ""),
             "loop_maturity": str(report.get("loop_maturity") or ""),
+            "status": str(report.get("status") or ""),
             "capability_ready": bool(report.get("capability_ready")),
             "adapter_ready": bool(report.get("adapter_ready")),
-            "deployment_ready": bool(report.get("deployment_ready")),
-            "gap_count": len(report.get("gaps") or []),
+            "deployment_ready": report.get("deployment_ready"),
+            "product_l5_complete": report.get("product_l5_complete") is True,
+            "gap_count": len(gaps),
+            "gaps": gaps,
             "assessment_status": str(assessment.get("status") or report.get("status") or ""),
         }
         if bool(report.get("ok")):
             return CheckResult(
                 PASS,
-                "L5 v3 axes are independently evidenced and ready",
+                f"L5 {label} axes are independently evidenced and ready",
                 metrics=metrics,
             )
+        details = f"L5 {label} is not ready"
+        if gaps:
+            details += f"; gaps: {gaps}"
+        else:
+            details += "; inspect independent capability, adapter, and deployment axes"
         return CheckResult(
             WARN,
-            "L5 v3 is not ready; inspect independent capability, adapter, and deployment axes",
+            details,
             recommendation="Review `eimemory learn l5-readiness --reader-mode v3 --profile <profile> --json`.",
             metrics=metrics,
         )

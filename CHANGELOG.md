@@ -1,3 +1,10 @@
+## [1.15.89]
+
+- Doctor L5 checks now recognize `l5_readiness.v4` and report the actual v4 gaps instead of treating a current reader envelope as missing legacy v1 gates.
+- Code-implementation owner inspect/refresh resolve runtime scope from environment, then installation `default_agent_id` / `default_workspace_id`, so CLI doctor matches the production registry when those variables are unset. Channel `deploy_scope.workspace_id` is not used.
+- Capability incubation includes catalog-targeted quarantined definitions in its plan. A definition may return from `quarantined` to `discovered` and then repeat bounded preflight before activation; it cannot skip evidence by returning directly to `active`. Activate request keys bind the current state digest so a later cycle does not collide with the original activation key.
+- These changes do not invent catalog passes, install a standing automation policy, or lower L5 thresholds. See `docs/releases/v1.15.89.md`.
+
 ## [1.15.88]
 
 - Add explicit current-user enrollment with an authenticated current-epoch archive, atomic publication, rollback and same-birth completion. Preserve existing authority journals and historical migration requirements; keep repair and release credit separate.

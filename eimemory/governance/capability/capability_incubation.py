@@ -2,12 +2,14 @@
 
 The ordinary L5 profile intentionally selects only active definitions.  This
 module closes the bootstrap gap without weakening that profile: it inspects
-*discovered* definitions and active definitions targeted by a newly bound
-catalog case through exact-scope registry APIs, requires an active revision,
-an exact provider binding, a fresh adapter advertisement, and trusted sealed
-catalog cases, then executes bounded preflight probes before performing the
-lifecycle transition to ``active``. Existing profile acceptance and projection
-own all maturity after activation or revalidation.
+*discovered* definitions, catalog-targeted *active* definitions, and
+catalog-targeted *quarantined* definitions through exact-scope registry APIs.
+A failed post-activation acceptance therefore remains retryable once the
+current binding, advertisement and sealed catalog still match.  Activation
+still requires an active revision, an exact provider binding, a fresh adapter
+advertisement, trusted sealed catalog cases, and bounded preflight probes.
+Existing profile acceptance and projection own all maturity after activation
+or revalidation.
 
 No text classifier, LLM output, adapter name, package version, or knowledge
 volume can activate a capability here.  Missing prerequisites remain explicit
@@ -85,6 +87,18 @@ def build_capability_incubation_plan(
     ]
     if len(active_definitions) > limit:
         raise CapabilityIncubationError("active revalidation candidates exceed max_candidates; refusing truncation")
+    quarantined_definitions = [
+        definition
+        for definition in runtime.capabilities.list_definitions(
+            runtime_scope=scope,
+            capability_scope=capability_scope,
+            status="quarantined",
+            limit=_MAX_DISCOVERED + 1,
+        )
+        if str(definition.get("entity_id") or "") in catalog_capability_ids
+    ]
+    if len(quarantined_definitions) > limit:
+        raise CapabilityIncubationError("quarantined retry candidates exceed max_candidates; refusing truncation")
     checked_at = fresh_at or now_iso()
     discovered_items = [
         _incubation_item(
@@ -113,7 +127,19 @@ def build_capability_incubation_plan(
             )
         )["status"] != "current"
     ]
-    items = [*discovered_items, *active_items]
+    quarantined_items = [
+        _incubation_item(
+            runtime,
+            definition=definition,
+            definition_status="quarantined",
+            scope=scope,
+            capability_scope=capability_scope,
+            catalog=active_catalog,
+            fresh_at=checked_at,
+        )
+        for definition in quarantined_definitions
+    ]
+    items = [*discovered_items, *active_items, *quarantined_items]
     if len(items) > limit:
         raise CapabilityIncubationError("capability incubation candidates exceed max_candidates; refusing truncation")
     items.sort(key=lambda item: str(item.get("capability_id") or ""))
@@ -126,6 +152,7 @@ def build_capability_incubation_plan(
         "checked_at": checked_at,
         "discovered_count": len(discovered_items),
         "revalidation_count": len(active_items),
+        "quarantined_count": len(quarantined_items),
         "ready_count": sum(item["status"] in _READY_STATUSES for item in items),
         "blocked_count": sum(item["status"] == "blocked" for item in items),
         "work_items": items,
@@ -169,6 +196,18 @@ def execute_capability_incubation(
         runtime,
         plan=plan,
         catalog=active_catalog,
+        scope=scope,
+        capability_scope=capability_scope,
+    )
+    _reopen_quarantined_definitions(
+        runtime,
+        plan=build_capability_incubation_plan(
+            runtime,
+            runtime_scope=scope,
+            capability_scope=capability_scope,
+            catalog=active_catalog,
+            max_candidates=max_candidates,
+        ),
         scope=scope,
         capability_scope=capability_scope,
     )
@@ -242,7 +281,7 @@ def execute_capability_incubation(
             request_key=(
                 f"capability-incubation:revalidate:{item['capability_id']}:{item['work_item_id']}"
                 if revalidation
-                else f"capability-incubation:activate:{item['capability_id']}:{item['definition_digest']}"
+                else f"capability-incubation:activate:{item['capability_id']}:{item['state_digest']}"
             ),
         )
         acceptance = runtime.run_capability_acceptance(
@@ -644,6 +683,41 @@ def _run_preflight(
         results.append({"case_id": case.case_id, "passes": passes})
     ok = bool(results) and all(pass_row["passed"] for result in results for pass_row in result["passes"])
     return {"ok": ok, "required_passes": required_passes, "results": results}
+
+
+
+def _reopen_quarantined_definitions(
+    runtime: Any,
+    *,
+    plan: Mapping[str, Any],
+    scope: ScopeRef,
+    capability_scope: str,
+) -> None:
+    """Return ready quarantined definitions to discovered for a new preflight cycle."""
+
+    for item in plan.get("work_items") or ():
+        if item.get("definition_status") != "quarantined" or item.get("status") not in _READY_STATUSES:
+            continue
+        runtime.capabilities.transition_status(
+            entity_type="definition",
+            entity_id=item["capability_id"],
+            entity_digest=item["definition_digest"],
+            target_status="discovered",
+            runtime_scope=scope,
+            capability_scope=capability_scope,
+            expected_state_version=int(item["state_version"]),
+            expected_state_digest=item["state_digest"],
+            effective_at=now_iso(),
+            reason="current catalog, provider binding and advertisement allow a new incubation cycle after quarantine",
+            provenance={
+                "source": "eimemory.capability_incubation",
+                "schema": CAPABILITY_INCUBATION_SCHEMA,
+                "plan_digest": plan.get("plan_digest"),
+                "case_ids": list(item.get("case_ids") or ()),
+                "binding_ids": list(item.get("binding_ids") or ()),
+            },
+            request_key=f"capability-incubation:reopen:{item['capability_id']}:{item['state_digest']}",
+        )
 
 
 def _quarantine_after_failed_acceptance(

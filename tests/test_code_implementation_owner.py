@@ -510,3 +510,42 @@ def test_refresh_cli_bypasses_legacy_settings_and_returns_nonzero_on_failure(
     assert exit_code == 1
     assert settings_called is False
     assert "provider_health_unavailable" in capsys.readouterr().out
+
+
+def test_production_scope_uses_installation_defaults(tmp_path, monkeypatch) -> None:
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        '{"default_agent_id": "hongrui", "default_workspace_id": "embodied"}',
+        encoding="utf-8",
+    )
+    monkeypatch.delenv("EIMEMORY_AGENT_ID", raising=False)
+    monkeypatch.delenv("EIMEMORY_WORKSPACE_ID", raising=False)
+    monkeypatch.delenv("EIMEMORY_DEPLOY_SCOPE_AGENT", raising=False)
+    monkeypatch.delenv("EIMEMORY_DEPLOY_SCOPE_WORKSPACE", raising=False)
+    monkeypatch.setenv("EIMEMORY_CONFIG_PATH", str(settings))
+    monkeypatch.setenv("EIMEMORY_USER_ID", "darrow")
+    from eimemory.ops.code_implementation_owner import _production_runtime_scope
+
+    assert _production_runtime_scope() == {
+        "tenant_id": "default",
+        "agent_id": "hongrui",
+        "workspace_id": "embodied",
+        "user_id": "darrow",
+    }
+
+
+def test_production_scope_env_overrides_installation_defaults(tmp_path, monkeypatch) -> None:
+    settings = tmp_path / "settings.json"
+    settings.write_text(
+        '{"default_agent_id": "hongrui", "default_workspace_id": "embodied"}',
+        encoding="utf-8",
+    )
+    monkeypatch.setenv("EIMEMORY_CONFIG_PATH", str(settings))
+    monkeypatch.setenv("EIMEMORY_AGENT_ID", "other-agent")
+    monkeypatch.setenv("EIMEMORY_WORKSPACE_ID", "other-workspace")
+    monkeypatch.setenv("EIMEMORY_USER_ID", "darrow")
+    from eimemory.ops.code_implementation_owner import _production_runtime_scope
+
+    scope = _production_runtime_scope()
+    assert scope["agent_id"] == "other-agent"
+    assert scope["workspace_id"] == "other-workspace"

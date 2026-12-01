@@ -675,3 +675,108 @@ def test_incompatible_provider_upgrade_revalidates_an_active_definition(
         row["capability_id"] != "code.implementation"
         for row in repeated_plan["work_items"]
     )
+
+
+def _current_definition(runtime) -> dict:
+    return next(
+        row
+        for row in runtime.capabilities.list_definitions(
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+            status=None,
+            limit=10,
+        )
+        if row["entity_id"] == "office.incubation_probe"
+    )
+
+
+def test_plan_retries_quarantined_catalog_definition(tmp_path) -> None:
+    runtime = _runtime(tmp_path)
+    try:
+        activated = execute_capability_incubation(
+            runtime,
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+            catalog=_catalog(),
+            max_activate=1,
+            preflight_passes=2,
+            persist_report=False,
+        )
+        assert activated["activated_count"] == 1
+        current = _current_definition(runtime)
+        runtime.capabilities.transition_status(
+            entity_type="definition",
+            entity_id=current["entity_id"],
+            entity_digest=current["entity_digest"],
+            target_status="quarantined",
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+            expected_state_version=int(current["state_version"]),
+            expected_state_digest=current["state_digest"],
+            effective_at=FRESH_AT,
+            reason="post_activation_acceptance_failed",
+            provenance={"source": "eimemory.capability_incubation", "schema": "capability.incubation.v1"},
+            request_key=f"capability-incubation:quarantine:{current['entity_id']}:{current['state_digest']}",
+        )
+        plan = build_capability_incubation_plan(
+            runtime,
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+            catalog=_catalog(),
+            fresh_at=FRESH_AT,
+        )
+        item = next(row for row in plan["work_items"] if row["capability_id"] == "office.incubation_probe")
+    finally:
+        runtime.close()
+
+    assert plan["quarantined_count"] == 1
+    assert item["definition_status"] == "quarantined"
+    assert item["status"] == "ready_for_preflight"
+
+
+def test_quarantined_definition_can_reactivate_after_acceptance_failure(tmp_path) -> None:
+    runtime = _runtime(tmp_path)
+    try:
+        first = execute_capability_incubation(
+            runtime,
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+            catalog=_catalog(),
+            max_activate=1,
+            preflight_passes=2,
+            persist_report=False,
+        )
+        assert first["ok"] is True
+        current = _current_definition(runtime)
+        runtime.capabilities.transition_status(
+            entity_type="definition",
+            entity_id=current["entity_id"],
+            entity_digest=current["entity_digest"],
+            target_status="quarantined",
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+            expected_state_version=int(current["state_version"]),
+            expected_state_digest=current["state_digest"],
+            effective_at=FRESH_AT,
+            reason="post_activation_acceptance_failed",
+            provenance={"source": "eimemory.capability_incubation", "schema": "capability.incubation.v1"},
+            request_key=f"capability-incubation:quarantine:{current['entity_id']}:{current['state_digest']}",
+        )
+        report = execute_capability_incubation(
+            runtime,
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+            catalog=_catalog(),
+            max_activate=1,
+            preflight_passes=2,
+            persist_report=False,
+        )
+        current = _current_definition(runtime)
+        item = next(row for row in report["results"] if row["capability_id"] == "office.incubation_probe")
+    finally:
+        runtime.close()
+
+    assert report["ok"] is True
+    assert report["activated_count"] == 1
+    assert item["result"] == "activated"
+    assert current["status"] == "active"

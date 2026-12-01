@@ -36,11 +36,51 @@ CODE_IMPLEMENTATION_REFRESH_SERVICE = "eimemory-code-implementation-refresh.serv
 CODE_IMPLEMENTATION_REFRESH_TIMER = "eimemory-code-implementation-refresh.timer"
 DEFAULT_KILL_SWITCH_PATH = Path("/etc/eimemory/code-evolution.disabled")
 DEFAULT_AUTOMATION_POLICY_PATH = Path("/etc/eimemory/code-automation-policy.v2.json")
+def _installation_scope_defaults() -> dict[str, str]:
+    """Read install default agent/workspace only. Never use channel deploy_scope."""
+
+    import json
+
+    candidates = [
+        os.environ.get("EIMEMORY_CONFIG_PATH", "").strip(),
+        (os.environ.get("EIMEMORY_CONFIG_DIR", "").strip() + "/settings.json")
+        if os.environ.get("EIMEMORY_CONFIG_DIR", "").strip()
+        else "",
+        os.environ.get("EIMEMORY_SYSTEM_SETTINGS_PATH", "/etc/eimemory/settings.json"),
+    ]
+    for candidate in candidates:
+        if not candidate:
+            continue
+        try:
+            payload = json.loads(Path(candidate).read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        agent = str(payload.get("default_agent_id") or "").strip()
+        workspace = str(payload.get("default_workspace_id") or "").strip()
+        return {"default_agent_id": agent, "default_workspace_id": workspace}
+    return {"default_agent_id": "", "default_workspace_id": ""}
+
+
 def _production_runtime_scope() -> dict[str, str]:
+    defaults = _installation_scope_defaults()
+    agent = (
+        os.environ.get("EIMEMORY_AGENT_ID")
+        or os.environ.get("EIMEMORY_DEPLOY_SCOPE_AGENT")
+        or defaults.get("default_agent_id")
+        or "main"
+    ).strip() or "main"
+    workspace = (
+        os.environ.get("EIMEMORY_WORKSPACE_ID")
+        or os.environ.get("EIMEMORY_DEPLOY_SCOPE_WORKSPACE")
+        or defaults.get("default_workspace_id")
+        or "default"
+    ).strip() or "default"
     return {
         "tenant_id": os.environ.get("EIMEMORY_TENANT_ID", "default").strip() or "default",
-        "agent_id": os.environ.get("EIMEMORY_AGENT_ID", "main").strip() or "main",
-        "workspace_id": os.environ.get("EIMEMORY_WORKSPACE_ID", "default").strip() or "default",
+        "agent_id": agent,
+        "workspace_id": workspace,
         "user_id": (
             os.environ.get("EIMEMORY_USER_ID")
             or os.environ.get("EIMEMORY_DEPLOY_SCOPE_USER")
@@ -104,9 +144,10 @@ def refresh_code_implementation_owner(
                         authority_root=str(root),
                         runtime_root=str(runtime_root),
                     )
+                runtime_scope = _production_runtime_scope()
                 registration = bootstrap_module.register_code_implementation_v2(
                     runtime,
-                    runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+                    runtime_scope=runtime_scope,
                 )
                 if registration.get("ok") is not True:
                     return _blocked_report(
@@ -116,7 +157,7 @@ def refresh_code_implementation_owner(
                     )
                 advertisement = bootstrap_module.advertise_code_implementation_v2(
                     runtime,
-                    runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+                    runtime_scope=runtime_scope,
                     advertised_at=advertised_at,
                     expires_at=expires_at,
                 )
@@ -132,7 +173,7 @@ def refresh_code_implementation_owner(
                     "ok": True,
                     "status": "refreshed",
                     "authority_root": str(root),
-                    "runtime_scope": dict(PRODUCTION_RUNTIME_SCOPE),
+                    "runtime_scope": dict(runtime_scope),
                     "capability_scope": "global",
                     "advertised_at": advertised_at,
                     "expires_at": expires_at,
@@ -229,9 +270,10 @@ def inspect_code_implementation_owner(
                 safety=safety,
                 timer_owner=timer_owner,
             )
-        binding = _binding_status(runtime, checked_at=checked)
-        advertisement = _advertisement_status(runtime, checked_at=checked)
-        catalog = _catalog_status(runtime)
+        runtime_scope = _production_runtime_scope()
+        binding = _binding_status(runtime, checked_at=checked, runtime_scope=runtime_scope)
+        advertisement = _advertisement_status(runtime, checked_at=checked, runtime_scope=runtime_scope)
+        catalog = _catalog_status(runtime, runtime_scope=runtime_scope)
         provider_health = _provider_health(checked, probe=probe_provider)
         refresh_ready = bool(
             binding.get("exact_v2") is True
@@ -260,7 +302,7 @@ def inspect_code_implementation_owner(
                 "runtime_root": str(runtime_root),
                 "matches_runtime": True,
             },
-            "runtime_scope": dict(PRODUCTION_RUNTIME_SCOPE),
+            "runtime_scope": dict(runtime_scope),
             "binding": binding,
             "provider_health": provider_health,
             "advertisement": advertisement,
@@ -277,11 +319,12 @@ def inspect_code_implementation_owner(
             _close_runtime(runtime)
 
 
-def _binding_status(runtime: Any, *, checked_at: str) -> dict[str, Any]:
+def _binding_status(runtime: Any, *, checked_at: str, runtime_scope: Mapping[str, str] | None = None) -> dict[str, Any]:
+    scope = dict(runtime_scope or _production_runtime_scope())
     try:
         context = runtime.capabilities.incubation_context(
             provider_module.CAPABILITY_ID,
-            runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+            runtime_scope=scope,
             capability_scope="global",
             at_time=checked_at,
             limit=100,
@@ -327,10 +370,11 @@ def _binding_status(runtime: Any, *, checked_at: str) -> dict[str, Any]:
     }
 
 
-def _advertisement_status(runtime: Any, *, checked_at: str) -> dict[str, Any]:
+def _advertisement_status(runtime: Any, *, checked_at: str, runtime_scope: Mapping[str, str] | None = None) -> dict[str, Any]:
+    scope = dict(runtime_scope or _production_runtime_scope())
     try:
         advertisements = runtime.capabilities.list_adapter_advertisements(
-            runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+            runtime_scope=scope,
             capability_scope="global",
             binding_id=provider_module.BINDING_ID,
             provider_kind=provider_module.PROVIDER_KIND,
@@ -366,11 +410,13 @@ def _advertisement_status(runtime: Any, *, checked_at: str) -> dict[str, Any]:
     }
 
 
-def _catalog_status(runtime: Any) -> dict[str, Any]:
+def _catalog_status(runtime: Any, *, runtime_scope: Mapping[str, str] | None = None) -> dict[str, Any]:
     from eimemory.evaluation.hongtu_code_implementation import (
         CATALOG_CASE_ID,
         CATALOG_EXECUTOR_ID,
     )
+
+    scope = dict(runtime_scope or _production_runtime_scope())
 
     catalog = getattr(runtime, "capability_catalog", None)
     case_present = False
@@ -386,7 +432,7 @@ def _catalog_status(runtime: Any) -> dict[str, Any]:
     structural_ready = bool(sealed and case_present and executor_present)
     snapshot = provider_module.code_implementation_catalog_activation_snapshot(
         runtime.capabilities,
-        runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+        runtime_scope=scope,
         capability_scope="global",
     )
     if snapshot is None:

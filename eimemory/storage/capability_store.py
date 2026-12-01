@@ -191,7 +191,10 @@ _LIFECYCLE_TRANSITIONS: dict[str, dict[str, frozenset[str]]] = {
         # without rewriting the immutable definition or weakening its status.
         "active": frozenset({"active", "deprecated", "quarantined", "retired"}),
         "deprecated": frozenset({"quarantined", "retired"}),
-        "quarantined": frozenset({"retired"}),
+        # Incubation may reopen a catalog-targeted definition for a new
+        # preflight cycle. It cannot skip evidence by returning directly
+        # to active; discovered->active still requires bounded preflight.
+        "quarantined": frozenset({"discovered", "retired"}),
         "retired": frozenset(),
     },
     "revision": {
