@@ -90,23 +90,64 @@ def test_diagnostics_keep_bounded_collection_error_without_urls():
     assert "secret.example" not in str(collection)
 
 
+def _blocked_paper_collection_report():
+    return {
+        "ok": False,
+        "execution_ok": True,
+        "error_count": 3,
+        "upstream_block_count": 3,
+        "errors": [
+            {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai", "error": "fetch blocked"},
+            {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai_2", "error": "fetch blocked"},
+            {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai_3", "error": "fetch blocked"},
+        ],
+    }
+
+
 def test_diagnostics_allowlist_fetch_blocked_without_urls():
     from eimemory.scheduler.result_contract import nightly_result_diagnostics
-    report = {
-        "external_collection": {
-            "ok": False,
-            "error_count": 3,
-            "errors": [
-                {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai", "error": "fetch blocked"},
-                {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai_2", "error": "fetch blocked"},
-                {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai_3", "error": "fetch blocked"},
-            ],
-        }
-    }
-    collection = nightly_result_diagnostics(report, [])["external_collection"]
+    report = {"external_collection": _blocked_paper_collection_report()}
+    diagnostics = nightly_result_diagnostics(report, [])
+    assert diagnostics["execution_ok"] is True
+    assert diagnostics["failed_steps"] == []
+    assert diagnostics["first_failed_step"] == ""
+    assert diagnostics["upstream_blocks"] == ["external_collection"]
+    collection = diagnostics["external_collection"]
     assert collection["error_codes"] == {"fetch blocked": 3}
     assert collection["source_kinds"] == {"paper": 3}
     assert "arxiv.org" not in str(collection)
+
+
+def test_pure_upstream_fetch_blocked_does_not_fail_nightly():
+    report = _blocked_paper_collection_report()
+    steps = []
+    result = _nightly_step(steps, "external_collection", lambda: dict(report))
+    assert result["ok"] is False
+    assert result["errors"][0]["error"] == "fetch blocked"
+    assert steps[0]["ok"] is True
+    assert steps[0]["evaluation_status"] == "upstream_blocked"
+    assert _aggregate_nightly_ok({"external_collection": result}, steps) is True
+
+
+def test_mixed_fetch_blocked_and_fetch_failed_still_fails_nightly():
+    report = _blocked_paper_collection_report()
+    report["errors"] = list(report["errors"]) + [
+        {"source_kind": "url", "error": "fetch failed"},
+    ]
+    report["error_count"] = 4
+    report["execution_ok"] = False
+    steps = []
+    result = _nightly_step(steps, "external_collection", lambda: dict(report))
+    assert result["ok"] is False
+    assert steps[0]["ok"] is False
+    assert steps[0]["evaluation_status"] == "failed"
+    assert _aggregate_nightly_ok({"external_collection": result}, steps) is False
+    from eimemory.scheduler.result_contract import nightly_result_diagnostics
+    diagnostics = nightly_result_diagnostics({"external_collection": result}, steps)
+    assert diagnostics["execution_ok"] is False
+    assert diagnostics["failed_steps"] == ["external_collection"]
+    assert diagnostics["upstream_blocks"] == []
+    assert diagnostics["external_collection"]["error_codes"] == {"fetch blocked": 3, "fetch failed": 1}
 
 
 def test_inconsistent_wait_with_failed_execution_is_not_hidden():

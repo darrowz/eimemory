@@ -15,6 +15,7 @@ from eimemory.api.memory import MemoryAPI
 from eimemory.core.clock import now_iso
 from eimemory.intake.registry import SourceRegistry
 from eimemory.intake.safe_transport import safe_urlopen
+from eimemory.version import __version__ as _EIMEMORY_VERSION
 from eimemory.intake.papers.artifacts import PaperArtifactError, load_verified_canonical_text
 from eimemory.intake.papers.sources import ingest_paper_source
 from eimemory.intake.title_normalization import strip_candidate_title_prefixes
@@ -3187,7 +3188,7 @@ def _default_fetch_text(url: str) -> str:
         timeout=30,
         headers={
             "Accept": "application/json, application/atom+xml, application/rss+xml, application/xml, text/xml;q=0.9, */*;q=0.8",
-            "User-Agent": "eimemory/1.0 (+https://github.com/darrowz/eimemory)",
+            "User-Agent": f"eimemory/{_EIMEMORY_VERSION} (+https://github.com/darrowz/eimemory)",
         },
     ) as response:
         content_type = str(response.headers.get_content_type() or "").lower()

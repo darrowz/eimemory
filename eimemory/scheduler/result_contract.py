@@ -31,9 +31,9 @@ def _nightly_step(steps: list[dict], name: str, fn):
             error = "step_ok_missing"
             result = {**result, "ok": False, "error": error}
         elif result.get("ok") is False:
-            # Keep the evaluator's false bit. Only the scheduler's execution
-            # outcome can be a non-fatal evidence wait; it is not acceptance.
-            ok = _non_actionable_step_wait(name, result)
+            # Keep the evaluator's false bit. A non-fatal evidence wait or a
+            # pure upstream HTTP 403/429 block is not job acceptance.
+            ok = _non_fatal_nightly_step(name, result)
             error = "" if ok else str(result.get("error") or result.get("blocked_reason") or "step_reported_not_ok")
         elif result.get("ok") is True:
             # A successful wrapper cannot hide failed producer reports.
@@ -52,8 +52,7 @@ def _nightly_step(steps: list[dict], name: str, fn):
         error = f"{type(exc).__name__}"
     steps.append({"step": name, "ok": ok, "error": error,
                   "execution_ok": ok,
-                  "evaluation_status": "awaiting_evidence" if ok and _non_actionable_step_wait(name, result) else
-                                       "completed" if ok else "failed"})
+                  "evaluation_status": _nightly_step_evaluation_status(name, result, ok=ok)})
     return result
 
 
@@ -187,7 +186,7 @@ def _aggregate_nightly_ok(report: dict, step_reports: list[dict]) -> bool:
             if _has_report_failure(nested) or _authority_boundary_failed(nested):
                 return False
             continue
-        if _non_actionable_step_wait(key, nested):
+        if _non_fatal_nightly_step(key, nested):
             continue
         return False
     knowledge = report.get("knowledge")
@@ -279,6 +278,55 @@ def _non_actionable_step_wait(name: str, result: dict) -> bool:
             and result.get("autonomous_repair_credit") is not True
         )
     return False
+
+
+_UPSTREAM_HTTP_BLOCK_ERROR = "fetch blocked"
+
+
+def _pure_upstream_http_collection_block(result: dict) -> bool:
+    """True when collection failed only because upstream returned HTTP 403/429.
+
+    The collection report stays ``ok=False`` and still records ``fetch blocked``.
+    That outcome is not a local execution defect and must not fail the nightly.
+    Any other collection error, authority failure, or nested execution failure
+    stays fatal.
+    """
+    if not isinstance(result, dict) or result.get("ok") is not False:
+        return False
+    if _authority_boundary_failed(result):
+        return False
+    issues: list[object] = []
+    errors = result.get("errors")
+    if isinstance(errors, list):
+        issues.extend(errors)
+    if result.get("error"):
+        issues.append({"error": result.get("error")})
+    if not issues:
+        return False
+    if any(
+        not isinstance(item, dict) or str(item.get("error") or "") != _UPSTREAM_HTTP_BLOCK_ERROR
+        for item in issues
+    ):
+        return False
+    if result.get("blocking_metrics"):
+        return False
+    remainder = {key: value for key, value in result.items() if key not in {"errors", "error"}}
+    return not _has_report_failure(remainder)
+
+
+def _non_fatal_nightly_step(name: str, result: dict) -> bool:
+    """Non-fatal means the job ran; it is not acceptance or a dressed success."""
+    if name == "external_collection" and _pure_upstream_http_collection_block(result):
+        return True
+    return _non_actionable_step_wait(name, result)
+
+
+def _nightly_step_evaluation_status(name: str, result: dict, *, ok: bool) -> str:
+    if ok and name == "external_collection" and _pure_upstream_http_collection_block(result):
+        return "upstream_blocked"
+    if ok and _non_actionable_step_wait(name, result):
+        return "awaiting_evidence"
+    return "completed" if ok else "failed"
 
 
 _DYNAMIC_DIAGNOSTIC_REASONS = frozenset({
@@ -1189,9 +1237,12 @@ def nightly_result_diagnostics(report: dict, steps: list[dict]) -> dict:
     )
     failures = []
     waits = []
+    upstream_blocks = []
     for step in steps:
         if not isinstance(step, dict) or step.get("ok") is not True:
             failures.append(str(step.get("step") or "unknown") if isinstance(step, dict) else "invalid_step")
+        elif step.get("evaluation_status") == "upstream_blocked":
+            upstream_blocks.append(str(step.get("step") or "unknown"))
         elif step.get("evaluation_status") == "awaiting_evidence":
             waits.append(str(step.get("step") or "unknown"))
     for name in NIGHTLY_NESTED_OK_ALLOWLIST:
@@ -1200,11 +1251,14 @@ def nightly_result_diagnostics(report: dict, steps: list[dict]) -> dict:
             continue
         if not isinstance(nested, dict) or type(nested.get("ok")) is not bool:
             failures.append(name)
+        elif name == "external_collection" and _pure_upstream_http_collection_block(nested):
+            upstream_blocks.append(name)
         elif _non_actionable_step_wait(name, nested):
             waits.append(name)
         elif nested["ok"] is not True or _has_report_failure(nested) or _authority_boundary_failed(nested):
             failures.append(name)
     failures = list(dict.fromkeys(failures))
+    upstream_blocks = list(dict.fromkeys(upstream_blocks))
     gate = report.get("recall_quality_gate")
     gate = gate if isinstance(gate, dict) else {}
     execution_ok = _aggregate_nightly_ok(report, steps)
@@ -1234,6 +1288,7 @@ def nightly_result_diagnostics(report: dict, steps: list[dict]) -> dict:
         "execution_ok": execution_ok,
         "first_failed_step": failures[0] if failures else "",
         "failed_steps": failures,
+        "upstream_blocks": upstream_blocks,
         "evidence_waits": business_waits,
         "natural_evidence_waits": natural_waits,
         "l5_evidence_waits": l5_waits,
@@ -1288,7 +1343,9 @@ def nightly_result_diagnostics(report: dict, steps: list[dict]) -> dict:
               or _dynamic_context_reported(report.get("dynamic_capability_evolution")) else {}),
         **({"external_collection": _external_collection_diagnostics(
             report.get("external_collection"))}
-           if "external_collection" in failures else {}),
+           if "external_collection" in failures
+              or "external_collection" in upstream_blocks
+              or "external_collection" in waits else {}),
         **({"research_closure_review": research_review_diagnostics(
             report.get("research_closure_review"))}
            if "research_closure_review" in failures

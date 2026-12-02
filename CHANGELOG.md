@@ -1,3 +1,9 @@
+## [1.15.96]
+
+- Official nightly still records upstream HTTP 403/429 as `fetch blocked` and keeps those sources enabled. A collection step whose only issues are those upstream blocks no longer fails the whole nightly or its exit code.
+- The default fetch User-Agent now includes the package version and the public project URL, which matches arXiv's request for a descriptive client identity. This does not bypass rate limits or hotlink content.
+- These changes do not invent catalog or recall passes, lower L5 thresholds, or certify product L5 completion. See `docs/releases/v1.15.96.md`.
+
 ## [1.15.95]
 
 - Official PrivateUsers units can recognize a root-owned standing grant without disabling the sandbox or treating in-namespace uid 0 as host root. Admission still requires a host-root proof on the same inode.

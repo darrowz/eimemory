@@ -2201,8 +2201,13 @@ def _run_external_collection(
     persist_report = _persist_external_candidates(runtime, scope=scope, candidates=all_candidates, limit=limit)
     errors.extend(persist_report["errors"])
     error_count = len(errors)
+    upstream_block_count = sum(
+        1 for item in errors if isinstance(item, dict) and item.get("error") == "fetch blocked"
+    )
     return {
         "ok": error_count == 0,
+        "execution_ok": error_count == upstream_block_count,
+        "upstream_block_count": upstream_block_count,
         "source_count": source_count,
         "fetched_item_count": fetched_item_count,
         "candidate_count": runtime_persisted_counts["candidate_count"] + persist_report["candidate_count"],
