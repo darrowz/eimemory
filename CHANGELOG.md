@@ -1,3 +1,10 @@
+## [1.15.98]
+
+- Official capability incubation now reuses an already-stored equivalent evaluation spec when a later acceptance runs under a different profile context, instead of raising `CapabilityIdempotencyConflict` and quarantining a just-revalidated active definition.
+- Revalidation lifecycle request keys include the current state digest, matching activate/quarantine/reopen, so a later official revalidation of an already-active capability is a new operation rather than a conflicting replay of the same key.
+- A post-activation acceptance that failed only because of that storage idempotency conflict, after the catalog case itself passed validation, no longer quarantines the definition. The incubation step still reports the conflict honestly and does not invent a new catalog pass.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower L5 thresholds, or certify product L5 completion. See `docs/releases/v1.15.98.md`.
+
 ## [1.15.97]
 
 - The official Hermes plugin-package acceptance test now expects the `pre_api_request` hook alongside the existing host callbacks.

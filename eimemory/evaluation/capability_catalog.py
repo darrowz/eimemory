@@ -1043,12 +1043,38 @@ class CapabilityEvaluationCatalog:
         from eimemory.capabilities.observations import CapabilityObservations
 
         # Complete evidence and run validation before the first catalog write.
-        spec_receipt = register_spec(
-            spec,
-            runtime_scope=registry_scope,
-            profile_id=target.profile_id or None,
-            request_key=f"evaluation-spec:{spec.eval_spec_id}",
+        # The evaluation-spec request key is scoped only to eval_spec_id, but
+        # the store also folds profile_id into the operation request digest.
+        # A later official acceptance under a different profile context must
+        # reuse an already-stored equivalent spec instead of re-registering
+        # and raising CapabilityIdempotencyConflict.
+        existing_spec = runtime.store.read_capabilities(
+            lambda repository: repository.get_evaluation_spec(
+                scope=registry_scope,
+                capability_scope=capability_scope,
+                eval_spec_id=spec.eval_spec_id,
+            )
         )
+        if existing_spec is not None:
+            if str(existing_spec["spec_digest"]) != spec.spec_digest:
+                raise CatalogResolutionError("stored evaluation spec does not match catalog case")
+            from eimemory.storage.capability_store import StoredCapabilityEntity
+
+            spec_receipt = StoredCapabilityEntity(
+                entity_type="evaluation_spec",
+                entity_id=spec.eval_spec_id,
+                entity_digest=spec.spec_digest,
+                operation_id=str(existing_spec["operation_id"]),
+                ledger_event_id=str(existing_spec["ledger_event_id"]),
+                idempotent=True,
+            )
+        else:
+            spec_receipt = register_spec(
+                spec,
+                runtime_scope=registry_scope,
+                profile_id=target.profile_id or None,
+                request_key=f"evaluation-spec:{spec.eval_spec_id}",
+            )
         observation_result = CapabilityObservations(runtime.store).record_evaluation_run(
             run,
             runtime_scope=registry_scope,

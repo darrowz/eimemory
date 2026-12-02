@@ -819,6 +819,56 @@ class CapabilityStore:
             )
         return result
 
+    def get_evaluation_spec(
+        self,
+        *,
+        scope: ScopeRef,
+        capability_scope: str,
+        eval_spec_id: str,
+    ) -> dict[str, Any] | None:
+        """Return one exact-scope evaluation spec and its original write receipt."""
+
+        normalized_scope = normalize_opaque_id(capability_scope, field="capability_scope")
+        spec_id = normalize_opaque_id(eval_spec_id, field="eval_spec_id")
+        row = self._sqlite.conn.execute(
+            """
+            SELECT spec_digest, profile_id, payload_json
+            FROM evaluation_specs
+            WHERE """ + _SCOPE_SQL + """ AND eval_spec_id=?
+            """,
+            (*_scope_values(scope, normalized_scope), spec_id),
+        ).fetchone()
+        if row is None:
+            return None
+        try:
+            payload = json.loads(str(row["payload_json"]))
+        except (TypeError, ValueError, json.JSONDecodeError) as exc:
+            raise CapabilityStoreError("stored evaluation spec payload is not valid JSON") from exc
+        if not isinstance(payload, dict):
+            raise CapabilityStoreError("stored evaluation spec payload is not a JSON object")
+        journal = self._sqlite.conn.execute(
+            """
+            SELECT operation_id, ledger_event_id, request_digest, result_digest
+            FROM capability_operation_journal
+            WHERE """ + _SCOPE_SQL + """ AND entity_type=? AND entity_id=?
+            """,
+            (*_scope_values(scope, normalized_scope), "evaluation_spec", spec_id),
+        ).fetchone()
+        if journal is None:
+            raise CapabilityStoreError("stored evaluation spec is missing its operation journal receipt")
+        spec_digest = str(row["spec_digest"])
+        if str(journal["result_digest"]) != spec_digest:
+            raise CapabilityStoreError("stored evaluation spec digest does not match its journal receipt")
+        return {
+            "eval_spec_id": spec_id,
+            "spec_digest": spec_digest,
+            "profile_id": str(row["profile_id"] or ""),
+            "payload": payload,
+            "operation_id": str(journal["operation_id"]),
+            "ledger_event_id": str(journal["ledger_event_id"]),
+        }
+
+
     def list_knowledge_links(
         self,
         *,

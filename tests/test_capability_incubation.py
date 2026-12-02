@@ -15,6 +15,7 @@ from eimemory.adapters.hermes.code_implementation import (
 )
 from eimemory.adapters.runtime.capability import AdapterCapabilityService
 from eimemory.api.runtime import Runtime
+from eimemory.models.records import ScopeRef
 from eimemory.capabilities.models import CapabilityBinding, CapabilityDefinition, CapabilityRevision
 from eimemory.evaluation.capability_catalog import (
     ApplicationCatalogBootstrap,
@@ -26,6 +27,7 @@ from eimemory.evaluation.hongtu_code_implementation import (
     install_code_implementation_catalog,
     validate_code_implementation_catalog_receipt,
 )
+from eimemory.governance.capability_acceptance import run_capability_acceptance
 from eimemory.governance.capability_incubation import (
     _run_preflight,
     build_capability_incubation_plan,
@@ -676,6 +678,122 @@ def test_incompatible_provider_upgrade_revalidates_an_active_definition(
         for row in repeated_plan["work_items"]
     )
 
+
+
+
+def test_revalidation_reuses_equivalent_spec_after_unprofiled_acceptance(
+    tmp_path,
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Official incubation may run after a same-night acceptance that stored the
+    catalog spec under a different profile context.  The later l5.default
+    persist must reuse the equivalent spec instead of quarantining an already
+    revalidated active definition.
+    """
+
+    authority = tmp_path / "production-authority"
+    monkeypatch.setenv("EIMEMORY_ROOT", str(authority))
+    monkeypatch.setattr(
+        bootstrap_module,
+        "CodeImplementationSocketClient",
+        _LiveCodeImplementationProvider,
+    )
+    monkeypatch.setattr(
+        code_catalog_module,
+        "CodeImplementationSocketClient",
+        _LiveCodeImplementationProvider,
+    )
+    monkeypatch.setattr(incubation_module, "now_iso", lambda: "2026-08-23T00:10:00Z")
+
+    runtime = Runtime.create(root=authority)
+    try:
+        runtime.apply_capability_seed_manifest(scope=PRODUCTION_RUNTIME_SCOPE)
+        runtime.ensure_default_l5_profile(scope=PRODUCTION_RUNTIME_SCOPE)
+        definition = next(
+            row
+            for row in runtime.capabilities.list_definitions(
+                runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+                capability_scope="global",
+                status=None,
+                limit=100,
+            )
+            if row["entity_id"] == "code.implementation"
+        )
+        runtime.capabilities.transition_status(
+            entity_type="definition",
+            entity_id="code.implementation",
+            entity_digest=definition["entity_digest"],
+            target_status="active",
+            runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+            capability_scope="global",
+            expected_state_version=definition["state_version"],
+            expected_state_digest=definition["state_digest"],
+            effective_at="2026-08-22T00:05:00Z",
+            reason="prior protected provider was activated",
+            provenance={"source": "test.prior_provider_activation"},
+            request_key=(
+                "capability-incubation:activate:code.implementation:"
+                f"{definition['entity_digest']}"
+            ),
+        )
+    finally:
+        runtime.close()
+
+    assert refresh_code_implementation_owner(now="2026-08-23T00:00:00Z")["ok"] is True
+
+    catalog = CapabilityEvaluationCatalog()
+    install_code_implementation_catalog(ApplicationCatalogBootstrap(catalog))
+    catalog.seal()
+    runtime = Runtime.create(root=authority)
+    try:
+        first = run_capability_acceptance(
+            runtime,
+            scope=PRODUCTION_RUNTIME_SCOPE,
+            persist=True,
+            catalog=catalog,
+            case_ids=[CODE_CATALOG_CASE_ID],
+            capability_scope="global",
+            runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+        )
+        report = execute_capability_incubation(
+            runtime,
+            runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+            capability_scope="global",
+            catalog=catalog,
+            max_activate=1,
+            preflight_passes=2,
+            persist_report=False,
+        )
+        result = next(
+            row for row in report["results"]
+            if row["capability_id"] == "code.implementation"
+        )
+        current = next(
+            row
+            for row in runtime.capabilities.list_definitions(
+                runtime_scope=PRODUCTION_RUNTIME_SCOPE,
+                capability_scope="global",
+                status=None,
+                limit=100,
+            )
+            if row["entity_id"] == "code.implementation"
+        )
+        runs = runtime.store.read_capabilities(
+            lambda repository: repository.list_evaluation_runs(
+                scope=ScopeRef.from_dict(PRODUCTION_RUNTIME_SCOPE),
+                capability_scope="global",
+                capability_revision_id=CODE_REVISION_ID,
+                limit=20,
+            )
+        )
+    finally:
+        runtime.close()
+
+    assert first.get("all_passed") is True
+    assert report["ok"] is True
+    assert result["result"] == "revalidated"
+    assert current["status"] == "active"
+    assert len(runs) >= 2
 
 def _current_definition(runtime) -> dict:
     return next(

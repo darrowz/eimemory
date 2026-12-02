@@ -279,7 +279,7 @@ def execute_capability_incubation(
                 ],
             },
             request_key=(
-                f"capability-incubation:revalidate:{item['capability_id']}:{item['work_item_id']}"
+                f"capability-incubation:revalidate:{item['capability_id']}:{item['state_digest']}"
                 if revalidation
                 else f"capability-incubation:activate:{item['capability_id']}:{item['state_digest']}"
             ),
@@ -294,6 +294,19 @@ def execute_capability_incubation(
             runtime_scope=scope,
         )
         if acceptance.get("all_passed") is not True:
+            if _acceptance_failed_only_on_storage_idempotency(acceptance):
+                # A storage-key conflict after the catalog case itself passed is
+                # not evidence that the capability should be quarantined.
+                results.append(
+                    {
+                        **item,
+                        "result": "acceptance_storage_conflict",
+                        "transition": transition.to_dict(),
+                        "preflight": preflight,
+                        "acceptance": acceptance,
+                    }
+                )
+                continue
             _quarantine_after_failed_acceptance(
                 runtime,
                 scope=scope,
@@ -331,7 +344,7 @@ def execute_capability_incubation(
         )
     report = {
         "schema": CAPABILITY_INCUBATION_SCHEMA,
-        "ok": all(result.get("result") not in {"preflight_failed", "quarantined"} for result in results),
+        "ok": all(result.get("result") not in {"preflight_failed", "quarantined", "acceptance_storage_conflict"} for result in results),
         "status": "revalidated" if revalidated and revalidated == activated else "activated" if activated else "waiting",
         "runtime_scope": asdict(scope),
         "capability_scope": capability_scope,
@@ -718,6 +731,29 @@ def _reopen_quarantined_definitions(
             },
             request_key=f"capability-incubation:reopen:{item['capability_id']}:{item['state_digest']}",
         )
+
+
+
+def _acceptance_failed_only_on_storage_idempotency(acceptance: Mapping[str, Any]) -> bool:
+    """True when every failed case already passed validation and only storage idempotency failed."""
+
+    rows = acceptance.get("results")
+    if not isinstance(rows, list) or not rows:
+        return False
+    saw_conflict = False
+    for row in rows:
+        if not isinstance(row, Mapping):
+            return False
+        if row.get("passed") is True:
+            continue
+        if (
+            row.get("validator_passed") is True
+            and str(row.get("error") or "") == "evaluation_storage_error:CapabilityIdempotencyConflict"
+        ):
+            saw_conflict = True
+            continue
+        return False
+    return saw_conflict
 
 
 def _quarantine_after_failed_acceptance(
