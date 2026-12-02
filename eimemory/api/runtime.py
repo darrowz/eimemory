@@ -2026,6 +2026,25 @@ class Runtime:
         )
         return receipt.to_dict()
 
+    def ensure_code_implementation_exact_profile(
+        self,
+        *,
+        scope: dict | ScopeRef | None = None,
+        capability_scope: str = "global",
+        request_key: str = "",
+    ) -> dict:
+        """Explicitly bootstrap the exact code.implementation Profile, never at init time."""
+
+        from eimemory.capabilities.profile_bootstrap import ensure_code_implementation_exact_profile
+
+        receipt = ensure_code_implementation_exact_profile(
+            self,
+            runtime_scope=scope if scope is not None else ScopeRef(),
+            capability_scope=capability_scope,
+            request_key=request_key,
+        )
+        return receipt.to_dict()
+
     def apply_capability_seed_manifest(
         self,
         *,

@@ -5,6 +5,7 @@ import pytest
 
 from eimemory.governance.evolution.system_code_maintenance import run_system_code_maintenance
 from eimemory.ops.runtime_identity_drift import detect_runtime_identity_drift
+from eimemory.ops.repairable_evolution_defects import detect_repairable_evolution_defects
 from eimemory.ops.system_code_repair_failure import detect_system_code_repair_failure
 from eimemory.governance.promotion_watch import resume_code_evolution_transactions
 from eimemory.storage.code_evolution_store import CodeEvolutionStoreError
@@ -66,8 +67,13 @@ def owners(monkeypatch):
         if isinstance(value, Exception):
             raise value
         return value
+    repairable = detect_repairable_evolution_defects(
+        None, release_commit=COMMIT, detected_at="2026-10-19T00:00:00Z")
     monkeypatch.setattr("eimemory.ops.runtime_identity_drift.inspect_live_runtime_identity",
                         lambda _runtime, **kw: invoke("detector", detector, **kw))
+    monkeypatch.setattr(
+        "eimemory.ops.repairable_evolution_defects.inspect_repairable_evolution_defects",
+        lambda _runtime, **kw: repairable)
     monkeypatch.setattr("eimemory.governance.evolution.system_code_repair.process_system_code_incidents",
                         lambda _runtime, **kw: invoke("router", route, **kw))
     monkeypatch.setattr("eimemory.governance.evolution.code_automation_policy_owner.ensure_native_incident_policy",

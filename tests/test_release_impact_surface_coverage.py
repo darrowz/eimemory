@@ -67,6 +67,7 @@ def test_every_tracked_production_file_has_a_domain() -> None:
         ("eimemory/core/nightly_deployment_admission.py", set(DOMAIN_PATHS)),
         ("eimemory/adapters/hermes/profile_context.py", set(DOMAIN_PATHS)),
         ("eimemory/ops/hermes_native_topology.py", set(DOMAIN_PATHS)),
+        ("eimemory/ops/repairable_evolution_defects.py", {"memory.governance", "code.evolution", "deployment.runtime"}),
         ("eimemory/ops/projection_acceptance_restore.py", {"memory.recall", "memory.governance", "storage.integrity", "deployment.runtime"}),
         ("deploy/retire_manual_code_policy.py", {"memory.governance", "deployment.runtime", "code.evolution"}),
         ("eimemory/adapters/eibrain/health_probe.py", {"channel.delivery", "deployment.runtime"}),

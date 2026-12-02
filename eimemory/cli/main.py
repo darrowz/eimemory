@@ -645,6 +645,11 @@ def _build_parser() -> argparse.ArgumentParser:
     learn_capability_profile_bootstrap.add_argument("--capability-scope", default="global")
     learn_capability_profile_bootstrap.add_argument("--request-key", default="")
     learn_capability_profile_bootstrap.add_argument("--json", action="store_true", default=True)
+    learn_capability_profile_bootstrap_code = learn_sub.add_parser(
+        "capability-profile-bootstrap-code-implementation")
+    learn_capability_profile_bootstrap_code.add_argument("--capability-scope", default="global")
+    learn_capability_profile_bootstrap_code.add_argument("--request-key", default="")
+    learn_capability_profile_bootstrap_code.add_argument("--json", action="store_true", default=True)
     learn_capability_seed_manifest = learn_sub.add_parser("capability-seed-manifest")
     learn_capability_seed_manifest.add_argument("--capability-scope", default="global")
     learn_capability_seed_manifest.add_argument(
@@ -2225,6 +2230,14 @@ def _cmd_learn(parsed: object, runtime: Any, scope: dict[str, Any]) -> Any:
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0
+    if parsed.learn_command == "capability-profile-bootstrap-code-implementation":
+        report = runtime.ensure_code_implementation_exact_profile(
+            scope=scope,
+            capability_scope=str(parsed.capability_scope),
+            request_key=str(parsed.request_key),
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2))
+        return 0
     if parsed.learn_command == "capability-seed-manifest":
         manifest = _load_json_argument(
             str(parsed.manifest),
@@ -2559,7 +2572,7 @@ def _cmd_learn(parsed: object, runtime: Any, scope: dict[str, Any]) -> Any:
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if report.get("ok") else 1
-    print(json.dumps({"usage": "eimemory learn watch|think|cycle|autonomy|evaluator-harness|loops|goals|candidates|ledger|replay-dataset|goal-graph|world-model|roadmap|l5|l5-assess|l5-readiness|l5-v3|l5-v3-shadow|l5-v3-reconcile|capability-v3-backfill|capability-v3-backfill-status|capability-v3-dual-write|capability-profile-bootstrap|capability-seed-manifest|capability-evolution-plan|capability-evolution-evidence|capability-evolution|code-evolution-status|code-evolution-auto-authorization-revoke|code-evolution-policy-issue|code-evolution-policy-validate|closure-rehearsal|live-acceptance|release-closure|release-closure-reconcile|deployment-receipt|capability-acceptance|capability-replay|safety-replay|skills|skill-call|metrics|compact|report|dashboard|promote"}))
+    print(json.dumps({"usage": "eimemory learn watch|think|cycle|autonomy|evaluator-harness|loops|goals|candidates|ledger|replay-dataset|goal-graph|world-model|roadmap|l5|l5-assess|l5-readiness|l5-v3|l5-v3-shadow|l5-v3-reconcile|capability-v3-backfill|capability-v3-backfill-status|capability-v3-dual-write|capability-profile-bootstrap|capability-profile-bootstrap-code-implementation|capability-seed-manifest|capability-evolution-plan|capability-evolution-evidence|capability-evolution|code-evolution-status|code-evolution-auto-authorization-revoke|code-evolution-policy-issue|code-evolution-policy-validate|closure-rehearsal|live-acceptance|release-closure|release-closure-reconcile|deployment-receipt|capability-acceptance|capability-replay|safety-replay|skills|skill-call|metrics|compact|report|dashboard|promote"}))
     return 0
 
 

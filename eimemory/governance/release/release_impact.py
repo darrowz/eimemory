@@ -768,6 +768,13 @@ for _domain in ("memory.recall", "channel.delivery", "deployment.runtime"):
     DOMAIN_PATHS[_domain] = (*DOMAIN_PATHS[_domain],
         "integrations/hermes/host-patches/input-origin-2bd378ed.README.md")
 
+# Official repairable-evolution detectors classify current-release quality,
+# capability and L5 diagnostic failures. Register them with the same
+# governance and evolution gates as the existing system-repair detectors.
+for _domain in ("memory.governance", "code.evolution", "deployment.runtime"):
+    DOMAIN_PATHS[_domain] = (*DOMAIN_PATHS[_domain],
+        "eimemory/ops/repairable_evolution_defects.py")
+
 IGNORED_PATH_PREFIXES = ("docs/", "tests/", ".github/")
 IGNORED_PATHS = {
     ".gitignore",

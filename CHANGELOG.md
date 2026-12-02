@@ -1,3 +1,9 @@
+## [1.15.94]
+
+- `eimemory/ops/repairable_evolution_defects.py` is classified on `memory.governance`, `code.evolution`, and `deployment.runtime`, so the 1.15.93 detector is no longer an unknown production path.
+- Official bootstrap and CLI `learn capability-profile-bootstrap-code-implementation` install a dedicated `code.implementation.exact` Profile whose requirements name only `code.implementation`. Thresholds match `l5.default`. The generic `l5.default` selector is not changed, and the package still does not install a standing grant.
+- These changes do not invent catalog or recall passes, lower L5 thresholds, or certify product L5 completion. See `docs/releases/v1.15.94.md`.
+
 ## [1.15.93]
 
 - Limited self-evolution can now be triggered by official, current-release diagnostic failures in recall quality, capability evolution, and L5 control-plane/loop steps. Official evidence waits (incomplete natural samples, an empty hypothesis queue, smoke-only quality, or L5 awaiting receipts) still do not open a transaction, invent evidence, or lower thresholds.
