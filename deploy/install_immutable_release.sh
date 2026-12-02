@@ -1550,6 +1550,35 @@ _start_code_implementation_owner() {
   echo "code_implementation_owner=ready release=$target_release"
 }
 
+
+_refresh_cli_runtime_identity_env() {
+  # Ad-hoc doctor/CLI shells inherit tip-identity env files that the managed
+  # systemd drop-in refresh does not touch. Update an existing file's commit
+  # token only; never create the file or rewrite other keys.
+  local target_commit="$1"
+  local metadata_release="${2:-$RELEASE_DIR}"
+  local -a check_args=()
+  if [ "${3:-}" = check ]; then check_args=(--check-only); fi
+  local helper="$metadata_release/deploy/refresh_user_control_plane_commit.py"
+  local path envdir config_dir
+  config_dir="${EIMEMORY_CONFIG_DIR:-}"
+  if [ -n "$config_dir" ]; then
+    path="$config_dir/runtime.env"
+    if [ -e "$path" ] || [ -L "$path" ]; then
+      "$PYTHON_BIN" -I -B -X pycache_prefix="$CONTROL_PYCACHE_PREFIX"         "$helper" --target "$path" --commit "$target_commit" --env-file --missing-ok         --backup-suffix .bak-release-commit "${check_args[@]}" || return $?
+    fi
+  fi
+  envdir="${XDG_CONFIG_HOME:-$SERVICE_HOME/.config}/environment.d"
+  if [ -d "$envdir" ]; then
+    for path in "$envdir"/*.conf; do
+      [ -e "$path" ] || [ -L "$path" ] || continue
+      if grep -Eq '^EIMEMORY_RUNTIME_COMMIT=[0-9a-f]{40}$' "$path" 2>/dev/null; then
+        "$PYTHON_BIN" -I -B -X pycache_prefix="$CONTROL_PYCACHE_PREFIX"           "$helper" --target "$path" --commit "$target_commit" --env-file --missing-ok           --backup-suffix .bak-release-commit "${check_args[@]}" || return $?
+      fi
+    done
+  fi
+}
+
 _refresh_user_control_plane_commit() {
   local runtime_unit="$1"
   local target_commit="$2"
@@ -1584,6 +1613,7 @@ _preflight_user_control_plane_commits() {
     if _is_unselected_openclaw_unit "$runtime_unit"; then continue; fi
     _refresh_user_control_plane_commit "$runtime_unit" "$COMMIT" "$REPO_DIR" check || return $?
   done <<< "$units"
+  _refresh_cli_runtime_identity_env "$COMMIT" "$REPO_DIR" check || return $?
   echo "user_control_plane_commit_preflight=passed"
 }
 
@@ -1688,6 +1718,7 @@ _install_current_runtime_metadata() {
     # before reload; do not rewrite its sandbox or command policy here.
     _refresh_user_control_plane_commit "$runtime_unit" "$target_commit" "$metadata_release" || return $?
   done
+  _refresh_cli_runtime_identity_env "$target_commit" "$metadata_release" || return $?
   _install_as_service_user 0644 \
     "$target_release/deploy/systemd/eimemory-rpc.service" "$USER_SYSTEMD_DIR/eimemory-rpc.service" || return $?
   # Re-render only an existing exact opt-in assignment before RPC is restarted.

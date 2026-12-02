@@ -181,6 +181,7 @@ _user_systemctl() {{
 }}
 _is_unselected_openclaw_unit() {{ return 1; }}
 _refresh_user_control_plane_commit() {{ :; }}
+    _refresh_cli_runtime_identity_env() {{ :; }}
 _install_learning_runtime_policy() {{ step learning; }}
 _install_code_implementation_owner_policy() {{ step owner; }}
 _install_hermes_integration() {{ step hermes; }}

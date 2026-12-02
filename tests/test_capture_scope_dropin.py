@@ -88,6 +88,7 @@ _run_as_service_user() {{ "$@"; }}
 _install_as_service_user() {{ :; }}
 _is_unselected_openclaw_unit() {{ return 1; }}
 _refresh_user_control_plane_commit() {{ :; }}
+_refresh_cli_runtime_identity_env() {{ :; }}
 _install_learning_runtime_policy() {{ :; }}
 _install_code_implementation_owner_policy() {{ :; }}
 _install_hermes_integration() {{ :; }}

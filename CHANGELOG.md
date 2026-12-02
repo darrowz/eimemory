@@ -1,3 +1,9 @@
+## [1.15.92]
+
+- Official install refreshes `EIMEMORY_RUNTIME_COMMIT` in existing tip-identity env files (`$EIMEMORY_CONFIG_DIR/runtime.env` and matching user `environment.d` files) so ad-hoc doctor/CLI shells stay aligned with the switched release. The helper does not create those files or rewrite other keys.
+- The Codex plugin manifest version stays in lockstep with the package version.
+- These changes do not invent catalog or recall passes, install a standing automation policy, or lower L5 thresholds. See `docs/releases/v1.15.92.md`.
+
 ## [1.15.91]
 
 - `deploy/run_with_governance_env.py` pins its release tree on `sys.path` before importing `eimemory.config.runtime_recall`, so official post-deploy closure can start under an isolated controller Python that does not have the package installed.

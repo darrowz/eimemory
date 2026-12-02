@@ -20,6 +20,9 @@ _COMMIT_RE = re.compile(r"[0-9a-f]{40}")
 _ASSIGNMENT_RE = re.compile(
     r"^(Environment=EIMEMORY_RUNTIME_COMMIT=)([0-9a-f]{40})$"
 )
+_ENV_ASSIGNMENT_RE = re.compile(
+    r"^(EIMEMORY_RUNTIME_COMMIT=)([0-9a-f]{40})$"
+)
 _RELEASE_PATH_RE = re.compile(
     r"(?<![A-Za-z0-9])(/opt/eimemory/releases/)([0-9a-f]{40})(?![0-9a-f])"
 )
@@ -68,12 +71,47 @@ def refresh_commit(payload: bytes, commit: str) -> bytes:
     return rendered.encode("utf-8")
 
 
-def write_refresh(target: Path, commit: str, *, check_only: bool = False) -> None:
-    write_payload_refresh(target, lambda payload: refresh_commit(payload, commit), check_only=check_only)
+def refresh_env_commit(payload: bytes, commit: str) -> bytes:
+    """Refresh a tip-identity env file used by ad-hoc doctor/CLI shells.
+
+    Systemd drop-ins use Environment= assignments and are handled by
+    refresh_commit(). These env files keep the same commit token without
+    the systemd prefix. Other keys are left unchanged.
+    """
+    if _COMMIT_RE.fullmatch(commit) is None:
+        raise RefreshError("commit must be a 40-character hex SHA")
+    try:
+        text = payload.decode("utf-8")
+    except UnicodeError as exc:
+        raise RefreshError("env file must be UTF-8") from exc
+    if "\x00" in text or not text.endswith("\n"):
+        raise RefreshError("env file must be a newline-terminated text file")
+    updated: list[str] = []
+    assignment_count = 0
+    for line in text.splitlines():
+        assignment = _ENV_ASSIGNMENT_RE.fullmatch(line)
+        if assignment:
+            assignment_count += 1
+            updated.append(assignment.group(1) + commit)
+            continue
+        updated.append(line)
+    if assignment_count != 1:
+        raise RefreshError("env file must contain exactly one runtime commit assignment")
+    return ("\n".join(updated) + "\n").encode("utf-8")
+
+
+def write_refresh(target: Path, commit: str, *, check_only: bool = False,
+                  env_file: bool = False, missing_ok: bool = False,
+                  backup_suffix: str = "") -> bool:
+    render = refresh_env_commit if env_file else refresh_commit
+    return write_payload_refresh(
+        target, lambda payload: render(payload, commit),
+        check_only=check_only, missing_ok=missing_ok, backup_suffix=backup_suffix,
+    )
 
 
 def write_payload_refresh(target: Path, render, *, check_only: bool = False,
-                          missing_ok: bool = False) -> bool:
+                          missing_ok: bool = False, backup_suffix: str = "") -> bool:
     """Transform a trusted drop-in; False means only its initial open was absent."""
     # Walk directory descriptors so no component can redirect the update.
     target = Path(os.path.abspath(target))
@@ -133,6 +171,23 @@ def write_payload_refresh(target: Path, render, *, check_only: bool = False,
         os.fchmod(fd, stat.S_IMODE(info.st_mode))
         os.fsync(fd)
         verify_unchanged()
+        if backup_suffix:
+            if "/" in backup_suffix or backup_suffix in {".", ".."} or not backup_suffix.startswith("."):
+                raise RefreshError("backup suffix must be a dotted file suffix")
+            backup_name = target.name + backup_suffix
+            backup_tmp = f".eimemory-control-plane-bak-{secrets.token_hex(8)}"
+            bak = os.open(backup_tmp, os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW,
+                          0o600, dir_fd=directory)
+            try:
+                with os.fdopen(os.dup(bak), "wb") as stream:
+                    stream.write(payload)
+                    stream.flush()
+                os.fchown(bak, info.st_uid, info.st_gid)
+                os.fchmod(bak, stat.S_IMODE(info.st_mode))
+                os.fsync(bak)
+            finally:
+                os.close(bak)
+            os.replace(backup_tmp, backup_name, src_dir_fd=directory, dst_dir_fd=directory)
         os.replace(temporary, target.name, src_dir_fd=directory, dst_dir_fd=directory)
         staged = False
         os.fsync(directory)
@@ -152,9 +207,16 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--target", required=True, type=Path)
     parser.add_argument("--commit", required=True)
     parser.add_argument("--check-only", action="store_true")
+    parser.add_argument("--env-file", action="store_true")
+    parser.add_argument("--missing-ok", action="store_true")
+    parser.add_argument("--backup-suffix", default="")
     args = parser.parse_args(argv)
     try:
-        write_refresh(args.target, args.commit, check_only=args.check_only)
+        write_refresh(
+            args.target, args.commit, check_only=args.check_only,
+            env_file=args.env_file, missing_ok=args.missing_ok,
+            backup_suffix=args.backup_suffix,
+        )
     except (RefreshError, OSError) as exc:
         parser.exit(2, f"user control-plane commit refresh failed: {exc}\n")
     return 0

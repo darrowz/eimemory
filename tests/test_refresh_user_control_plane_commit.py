@@ -126,7 +126,10 @@ def run_preflight(tmp_path, damage=None):
     env = dict(os.environ, USER_SYSTEMD_DIR=str(unit_dir), PYTHON_BIN=sys.executable,
                CONTROL_PYCACHE_PREFIX=str(tmp_path / 'cache'), REPO_DIR=str(repo),
                RELEASE_DIR=str(repo), EIMEMORY_CONTROL_PLANE='user',
-               USER_SYSTEMD_ENABLE_SERVICE='1', COMMIT='b' * 40)
+               USER_SYSTEMD_ENABLE_SERVICE='1', COMMIT='b' * 40,
+               EIMEMORY_CONFIG_DIR=str(tmp_path / 'config'),
+               XDG_CONFIG_HOME=str(tmp_path / 'xdg'),
+               SERVICE_HOME=str(tmp_path / 'home'))
     env.pop('EIMEMORY_RUNTIME_TRANSITION_JOB', None)
     discovery = subprocess.run(
         ['bash', str(repo / 'deploy/discover_python_runtime_units.sh'), str(unit_dir)],
@@ -148,7 +151,7 @@ def run_preflight(tmp_path, damage=None):
 
     source = (repo / 'deploy/install_immutable_release.sh').read_text()
     functions = []
-    for name in ('_refresh_user_control_plane_commit', '_preflight_user_control_plane_commits'):
+    for name in ('_refresh_cli_runtime_identity_env', '_refresh_user_control_plane_commit', '_preflight_user_control_plane_commits'):
         body = source.split(name + '() {', 1)[1].split('\n}\n', 1)[0]
         functions.append(name + '() {' + body + '\n}\n')
     marker = tmp_path / 'service-actions'
@@ -287,3 +290,84 @@ def test_refresh_rejects_linked_target(tmp_path, kind):
     with pytest.raises((RefreshError, OSError)):
         write_refresh(target, 'b'*40)
     assert original.read_text() == SAMPLE
+
+
+ENV_SAMPLE = """# Synced from config dir — tip identity for CLI status/doctor
+EIMEMORY_RUNTIME_COMMIT=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa
+EIMEMORY_RUNTIME_RELEASE_DIR=/opt/eimemory/current
+EIMEMORY_RPC_URL=http://127.0.0.1:8091/
+EIMEMORY_ROOT=/var/lib/eimemory
+EIMEMORY_CONFIG_DIR=/etc/eimemory
+
+"""
+
+
+def test_refresh_env_file_replaces_only_the_commit_assignment():
+    from deploy.refresh_user_control_plane_commit import refresh_env_commit
+
+    rendered = refresh_env_commit(ENV_SAMPLE.encode(), "b" * 40).decode()
+    assert "EIMEMORY_RUNTIME_COMMIT=" + "b" * 40 in rendered
+    assert "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa" not in rendered
+    assert "EIMEMORY_RUNTIME_RELEASE_DIR=/opt/eimemory/current" in rendered
+    assert "EIMEMORY_RPC_URL=http://127.0.0.1:8091/" in rendered
+    assert rendered.endswith("\n")
+
+
+def test_refresh_env_file_rejects_missing_or_duplicate_assignment():
+    from deploy.refresh_user_control_plane_commit import RefreshError, refresh_env_commit
+
+    with pytest.raises(RefreshError):
+        refresh_env_commit(b"EIMEMORY_ROOT=/var/lib/eimemory\n", "b" * 40)
+    duplicated = ENV_SAMPLE + "EIMEMORY_RUNTIME_COMMIT=" + "a" * 40 + "\n"
+    with pytest.raises(RefreshError):
+        refresh_env_commit(duplicated.encode(), "b" * 40)
+
+
+def test_write_env_refresh_backs_up_previous_bytes(tmp_path: Path):
+    from deploy.refresh_user_control_plane_commit import write_refresh
+
+    target = tmp_path / "runtime.env"
+    target.write_bytes(ENV_SAMPLE.encode())
+    assert write_refresh(target, "b" * 40, env_file=True, backup_suffix=".bak-release-commit") is True
+    assert target.read_text().splitlines()[1] == "EIMEMORY_RUNTIME_COMMIT=" + "b" * 40
+    backup = tmp_path / "runtime.env.bak-release-commit"
+    assert backup.read_bytes() == ENV_SAMPLE.encode()
+    assert write_refresh(target, "b" * 40, env_file=True, backup_suffix=".bak-release-commit") is True
+    # Idempotent refresh must not rewrite the backup or the file.
+    assert backup.read_bytes() == ENV_SAMPLE.encode()
+
+
+def test_write_env_refresh_missing_ok_without_creating(tmp_path: Path):
+    from deploy.refresh_user_control_plane_commit import write_refresh
+
+    target = tmp_path / "runtime.env"
+    assert write_refresh(target, "b" * 40, env_file=True, missing_ok=True) is False
+    assert not target.exists()
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_env_file_cli_refresh_and_check_only(tmp_path: Path):
+    from deploy.refresh_user_control_plane_commit import main
+
+    target = tmp_path / "runtime.env"
+    target.write_bytes(ENV_SAMPLE.encode())
+    assert main(["--target", str(target), "--commit", "b" * 40, "--env-file", "--check-only"]) == 0
+    assert target.read_bytes() == ENV_SAMPLE.encode()
+    assert main([
+        "--target", str(target), "--commit", "b" * 40, "--env-file",
+        "--backup-suffix", ".bak-release-commit",
+    ]) == 0
+    assert "EIMEMORY_RUNTIME_COMMIT=" + "b" * 40 in target.read_text()
+    assert (tmp_path / "runtime.env.bak-release-commit").read_bytes() == ENV_SAMPLE.encode()
+
+
+def test_installer_refreshes_existing_cli_runtime_identity_env():
+    script = Path(__file__).resolve().parents[1] / "deploy/install_immutable_release.sh"
+    body = script.read_text(encoding="utf-8")
+    assert "_refresh_cli_runtime_identity_env()" in body
+    assert '_refresh_cli_runtime_identity_env "$COMMIT" "$REPO_DIR" check' in body
+    assert '_refresh_cli_runtime_identity_env "$target_commit" "$metadata_release"' in body
+    assert "--env-file --missing-ok" in body
+    assert "runtime.env" in body
+    # Do not hard-code a hostname, agent, or a single environment.d filename.
+    assert "80-eimemory-runtime.conf" not in body
