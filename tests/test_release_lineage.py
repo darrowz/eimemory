@@ -2774,6 +2774,15 @@ def test_recall_budget_module_is_a_classified_production_path(tmp_path: Path) ->
     assert {"memory.recall", "channel.delivery"} <= domains
 
 
+def test_runtime_recall_module_is_a_classified_production_path() -> None:
+    from eimemory.governance.release.release_impact import DOMAIN_PATHS, _path_matches_rule
+
+    path = "eimemory/config/runtime_recall.py"
+    domains = {d for d, rules in DOMAIN_PATHS.items() if any(_path_matches_rule(path, r) for r in rules)}
+    assert {"memory.recall", "memory.governance", "deployment.runtime"} <= domains
+    assert path not in set(DOMAIN_PATHS.get("unknown_production_paths", ()))
+
+
 def test_current_lineage_does_not_select_older_evidence_free_record(tmp_path: Path) -> None:
     """A newer attestation that fails recomputation must not hide behind an older one."""
     repo = _repo(tmp_path)

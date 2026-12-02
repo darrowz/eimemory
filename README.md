@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.90" src="https://img.shields.io/badge/version-1.15.90-blue">
+  <img alt="Package version 1.15.91" src="https://img.shields.io/badge/version-1.15.91-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,7 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.90, source package)
+## Current package status (1.15.91, source package)
+
+The [1.15.91 release notes](docs/releases/v1.15.91.md) describe a post-deploy closure wiring repair: the isolated controller Python can import the official recall-profile helper from the release tree, and `eimemory/config/runtime_recall.py` is classified on the production path map. These changes do not invent catalog or recall passes, lower L5 thresholds, or certify product L5 completion.
 
 The [1.15.90 release notes](docs/releases/v1.15.90.md) describe a doctor/L5 wiring repair: the CLI loads the official RPC/nightly recall profiles before opening a runtime, and current release lineage no longer falls back to an older evidence-free attestation when a newer record fails recomputation. These changes do not invent catalog or recall passes, lower L5 thresholds, or certify product L5 completion.
 

@@ -1,3 +1,9 @@
+## [1.15.91]
+
+- `deploy/run_with_governance_env.py` pins its release tree on `sys.path` before importing `eimemory.config.runtime_recall`, so official post-deploy closure can start under an isolated controller Python that does not have the package installed.
+- `eimemory/config/runtime_recall.py` is classified on `memory.recall`, `memory.governance`, and `deployment.runtime`, so a new official recall-profile helper is not reported as an unknown production path.
+- These changes do not invent catalog or recall passes, install a standing automation policy, or lower L5 thresholds. See `docs/releases/v1.15.91.md`.
+
 ## [1.15.90]
 
 - The CLI applies official RPC/nightly recall profiles from the configured config and data roots before opening a runtime, so ad-hoc `eimemory doctor` and L5 reads use the same engine identity as production instead of a silent SQLite-only fallback.

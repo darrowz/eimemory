@@ -9,6 +9,13 @@ from pathlib import Path
 import sys
 from typing import Mapping
 
+# Isolated controller Pythons (-I) ignore PYTHONPATH and do not include this
+# script's directory. Pin the wrapper to its release tree before importing
+# the package, matching the child PYTHONPATH set before exec.
+_RELEASE_ROOT = Path(__file__).resolve().parent.parent
+if str(_RELEASE_ROOT) not in sys.path:
+    sys.path.insert(0, str(_RELEASE_ROOT))
+
 from eimemory.config.runtime_recall import (
     GovernanceEnvironmentError,
     load_allowlisted_environment as _load_allowlisted_environment,

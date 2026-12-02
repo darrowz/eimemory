@@ -133,3 +133,34 @@ def test_apply_runtime_recall_environment_fails_closed_on_invalid_profile(tmp_pa
             root=tmp_path / "data",
             environ={},
         )
+
+
+def test_wrapper_pins_release_root_before_importing_package():
+    text = Path(__file__).resolve().parents[1].joinpath("deploy/run_with_governance_env.py").read_text(encoding="utf-8")
+    assert text.index("sys.path.insert") < text.index("from eimemory.config.runtime_recall import")
+
+
+@pytest.mark.skipif(os.name != "posix", reason="native deployment exec boundary requires POSIX")
+def test_isolated_controller_python_can_start_wrapper_without_installed_package(tmp_path):
+    controller = Path("/usr/bin/python3")
+    if not controller.exists():
+        pytest.skip("controller python unavailable")
+    probe = subprocess.run([str(controller), "-I", "-B", "-c", "import eimemory"],
+                           capture_output=True, text=True)
+    if probe.returncode == 0:
+        pytest.skip("controller python already has eimemory installed")
+    config, root = tmp_path / "config", tmp_path / "data"
+    profile(config / "postgres.env", "EIMEMORY_POSTGRES_VECTOR_ENABLED=0\n")
+    profile(root / "state/vector-serving.env", "EIMEMORY_POSTGRES_VECTOR_ENABLED=1\n")
+    wrapper = Path(__file__).resolve().parents[1] / "deploy/run_with_governance_env.py"
+    program = ("import json,os;print(json.dumps({k:os.getenv(k) for k in "
+               "['EIMEMORY_POSTGRES_VECTOR_ENABLED']}))")
+    result = subprocess.run([
+        str(controller), "-I", "-B", str(wrapper), "--env-file",
+        str(config / "governance.env"), "--optional",
+        "--runtime-recall-config-dir", str(config),
+        "--runtime-recall-root", str(root), "--",
+        str(controller), "-I", "-B", "-c", program,
+    ], capture_output=True, text=True)
+    assert result.returncode == 0, result.stderr
+    assert json.loads(result.stdout) == {"EIMEMORY_POSTGRES_VECTOR_ENABLED": "1"}
