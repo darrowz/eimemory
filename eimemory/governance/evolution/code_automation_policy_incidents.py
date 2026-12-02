@@ -13,6 +13,9 @@ from eimemory.governance.evolution.code_evolution_test_plans import (
     RELEASE_CLOSURE_FAILURE_TEST_PLAN_ID,
     RELEASE_REPORT_FAILURE_TEST_PLAN_ID,
     RUNTIME_IDENTITY_DRIFT_TEST_PLAN_ID,
+    RECALL_QUALITY_WIRING_TEST_PLAN_ID,
+    CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID,
+    L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID,
 )
 from eimemory.ops.system_code_repair_failure import (
     DETECTOR_ID as SYSTEM_REPAIR_FAILURE_DETECTOR_ID,
@@ -38,6 +41,18 @@ _ROUTES = {
     SYSTEM_REPAIR_FAILURE_INCIDENT_CLASS: (
         SYSTEM_REPAIR_FAILURE_SOURCE,
         INCIDENT_ROUTING_REPAIR_TEST_PLAN_ID,
+    ),
+    "memory.recall_quality_wiring": (
+        "eimemory.recall_quality_wiring",
+        RECALL_QUALITY_WIRING_TEST_PLAN_ID,
+    ),
+    "capability.evolution_wiring": (
+        "eimemory.capability_evolution_wiring",
+        CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID,
+    ),
+    "l5.control_plane_wiring": (
+        "eimemory.l5_control_plane_wiring",
+        L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID,
     ),
 }
 _INCIDENT_FIELDS = (
@@ -142,6 +157,24 @@ def _trusted_incident_identity(record: Any, base_commit: str, *, diagnosis: bool
             or detector_report.get("release_commit") != base_commit
             or not validate_system_code_repair_failure_report(detector_report)
             or detector_report.get("incident") != incident
+        ):
+            return None
+    elif incident["incident_class"] in {
+        "memory.recall_quality_wiring",
+        "capability.evolution_wiring",
+        "l5.control_plane_wiring",
+    }:
+        from eimemory.ops.repairable_evolution_defects import (
+            CLASS_SPECS, validate_repairable_evolution_report,
+        )
+        spec = CLASS_SPECS[incident["incident_class"]]
+        if (
+            detector_report.get("detector") != spec["detector_id"]
+            or detector_report.get("release_commit") != base_commit
+            or detector_report.get("schema") != "repairable_evolution_defects.v1"
+            or not validate_repairable_evolution_report(detector_report)
+            or detector_report.get("incident") != incident
+            or detector_report.get("selected_class") != incident["incident_class"]
         ):
             return None
     return incident
@@ -373,6 +406,38 @@ def select_current_system_incidents(runtime: Any, *, scope: ScopeRef, root: Path
                     'repair_complete': False, 'processed': []}
         current = [(r, i) for r, i in current if i['incident_class'] != SYSTEM_REPAIR_FAILURE_INCIDENT_CLASS
                    or i['incident_digest'] == latest]
+    repairable_classes = {
+        "memory.recall_quality_wiring",
+        "capability.evolution_wiring",
+        "l5.control_plane_wiring",
+    }
+    if any(i["incident_class"] in repairable_classes for _, i in current):
+        from eimemory.ops.repairable_evolution_defects import current_repairable_evolution_incident
+        filtered = []
+        current_by_class = {}
+        unavailable = False
+        for record, incident in current:
+            kind = incident["incident_class"]
+            if kind not in repairable_classes:
+                filtered.append((record, incident))
+                continue
+            if kind not in current_by_class:
+                try:
+                    current_by_class[kind] = current_repairable_evolution_incident(
+                        runtime.store, scope=scope_ref, expected_commit=repository["base_commit"],
+                        incident_class=kind)
+                except (AttributeError, TypeError, ValueError, RuntimeError, OSError, sqlite3.Error):
+                    current_by_class[kind] = None
+            latest = current_by_class[kind]
+            if latest is None:
+                unavailable = True
+                break
+            if incident["incident_digest"] == latest:
+                filtered.append((record, incident))
+        if unavailable:
+            return {"ok": False, "status": "blocked", "reason": "repairable_evolution_current_observation_unverified",
+                    "repair_complete": False, "processed": []}
+        current = filtered
     diagnosis = [record.record_id for record in records
                  if _trusted_incident(record, repository["base_commit"], diagnosis=True) is not None]
     if any(i['incident_class'].startswith('release.closure_') for _, i in current) or diagnosis:

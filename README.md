@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.92" src="https://img.shields.io/badge/version-1.15.92-blue">
+  <img alt="Package version 1.15.93" src="https://img.shields.io/badge/version-1.15.93-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,7 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.92, source package)
+## Current package status (1.15.93, source package)
+
+The [1.15.93 release notes](docs/releases/v1.15.93.md) describe a constrained expansion of limited self-evolution: official current-release diagnostic failures in recall quality, capability evolution, and L5 control-plane or loop steps can open a bounded transaction, while evidence waits still do not invent samples, hypotheses, receipts, or lower thresholds. These changes do not invent catalog or recall passes, install a standing grant in the package, or certify product L5 completion.
 
 The [1.15.92 release notes](docs/releases/v1.15.92.md) describe an official-installer repair: existing tip-identity env files used by ad-hoc doctor/CLI shells have their runtime commit refreshed on switch, so those files no longer lag the managed systemd drop-ins. These changes do not invent catalog or recall passes, lower L5 thresholds, or certify product L5 completion.
 

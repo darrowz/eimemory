@@ -343,7 +343,7 @@ def test_public_preflight_failure_is_json_fail_closed(monkeypatch, capsys, failu
     assert report['owner_routing_reason'] == 'owner_scope_authority_error:ValueError'
     assert report['owner_authority_reason'] == ('standing_grant_revoked_or_killed' if failure == 'grant'
                                                else 'authority_check_unclassified')
-    for stage in ('runtime_identity', 'native_policy_owner', 'system_code_repair', 'system_code_repair_failure', 'code_evolution'):
+    for stage in ('runtime_identity', 'repairable_evolution', 'native_policy_owner', 'system_code_repair', 'system_code_repair_failure', 'code_evolution'):
         assert report[stage] == {'ok': False, 'status': 'not_run', 'reason': 'owner_scope_authority_error:ValueError'}
 
 
@@ -361,7 +361,7 @@ def test_recovery_only_return_retains_stage_contract_without_native_effects(monk
     assert report['code_evolution'] == recovery
     assert report['schema'] == 'system_code_maintenance.v1'
     assert report['repair_complete'] is False
-    for stage in ('runtime_identity', 'native_policy_owner', 'system_code_repair', 'system_code_repair_failure'):
+    for stage in ('runtime_identity', 'repairable_evolution', 'native_policy_owner', 'system_code_repair', 'system_code_repair_failure'):
         assert report[stage] == {'ok': False, 'status': 'not_run', 'reason': 'system_detection_disabled'}
 
 
@@ -371,7 +371,7 @@ def test_dry_run_contract_is_json_without_native_effects(monkeypatch):
         object(), scope=PROVIDER, owner_id='watch', apply=False, include_registered_owners=True)))
     assert report['schema'] == 'system_code_maintenance.v1'
     assert report['status'] == 'skipped' and report['repair_complete'] is False
-    for stage in ('runtime_identity', 'native_policy_owner', 'system_code_repair', 'system_code_repair_failure', 'code_evolution'):
+    for stage in ('runtime_identity', 'repairable_evolution', 'native_policy_owner', 'system_code_repair', 'system_code_repair_failure', 'code_evolution'):
         assert report[stage] == {'ok': True, 'status': 'skipped', 'reason': 'apply_disabled'}
 
 

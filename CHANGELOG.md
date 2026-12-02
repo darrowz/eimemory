@@ -1,3 +1,9 @@
+## [1.15.93]
+
+- Limited self-evolution can now be triggered by official, current-release diagnostic failures in recall quality, capability evolution, and L5 control-plane/loop steps. Official evidence waits (incomplete natural samples, an empty hypothesis queue, smoke-only quality, or L5 awaiting receipts) still do not open a transaction, invent evidence, or lower thresholds.
+- Official standing-grant preparation now accepts the original four system-incident routes and the three new constrained trigger classes. Standing-grant effects remain the official `full` contract (`commit`, `push`, `deployment`, `rollback`, and `sedimentation`); `max_transactions` remains 1.
+- These changes do not invent catalog or recall passes, install a standing automation policy in the package, or lower L5 thresholds. See `docs/releases/v1.15.93.md`.
+
 ## [1.15.92]
 
 - Official install refreshes `EIMEMORY_RUNTIME_COMMIT` in existing tip-identity env files (`$EIMEMORY_CONFIG_DIR/runtime.env` and matching user `environment.d` files) so ad-hoc doctor/CLI shells stay aligned with the switched release. The helper does not create those files or rewrite other keys.

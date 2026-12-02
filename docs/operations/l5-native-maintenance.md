@@ -34,6 +34,50 @@ The installer verifies a persisted current-release receipt before dispatching ma
 
 ## Native incident delegation
 
+## Constrained diagnostic self-evolution
+
+In addition to the four native system-incident routes, a current exact-scope
+standing grant may also authorize these official diagnostic classes when the
+current-release nightly diagnostics list them in `failed_steps` and not in an
+evidence-wait list:
+
+- `memory.recall_quality_wiring` from `production_recall`, `recall_quality_gate`, or `quality_gap_intake`
+- `capability.evolution_wiring` from `dynamic_capability_evolution` or `capability_hypothesis_producer`
+- `l5.control_plane_wiring` from `native_l5_assessment` or `l5_loop`
+
+Official evidence waits remain non-actionable. Missing natural samples, a
+`known_item_smoke.v1` contract, an empty hypothesis queue, or an L5 assessment
+awaiting receipts or a qualifying incident must not open a transaction, invent
+evidence, or lower quality or L5 thresholds. The detector reads the official
+current-release diagnostics; it does not fabricate a nightly report.
+
+Official standing-grant preparation as the runtime user, followed by a root-only
+install, is the only supported way to commission `/etc/eimemory-code-automation-authority/scope-<digest>.v1.json`.
+The runtime never creates that file. A reviewed grant may name any non-empty
+subset of the supported classes. Standing-grant validation still requires the
+official `full` effects contract (`commit`, `push`, `deployment`, `rollback`, and
+`sedimentation`) and `max_transactions=1`. `rollback` and `sedimentation` are
+part of that contract so a failed official deploy can be retired safely; they
+are not permission to invent work.
+
+```sh
+python -m eimemory.governance.evolution.code_automation_policy_grant prepare \
+  --runtime-root "$EIMEMORY_RUNTIME_ROOT" \
+  --scope-tenant "$TENANT_ID" --scope-agent "$AGENT_ID" \
+  --scope-workspace "$WORKSPACE_ID" --scope-user "$USER_ID" \
+  --profile-key "$PROFILE_KEY" \
+  --valid-hours 2160 > /tmp/standing-grant-prepared.json
+
+# Review grant_digest, routes, effects, max_transactions, and expires_at.
+# Install only as root, after review:
+
+python -m eimemory.governance.evolution.code_automation_policy_grant install \
+  --prepared /tmp/standing-grant-prepared.json \
+  --expected-grant-digest "$REVIEWED_DIGEST" \
+  --runtime-user "$RUNTIME_USER"
+```
+
+
 The maintenance owner can derive one child policy from a standing grant only after the shared native selector verifies an exact current incident, owner and release. Each exact scope has one path `/etc/eimemory-code-automation-authority/scope-<digest>.v1.json`; `standing_grant_path(scope)` computes the canonical SHA-256 of its four coordinates. The owner reads only its own path, without scanning or falling back to another scope. Its parent must be root controlled, with no group/other write permission, and the regular, single-link grant must be root owned mode 600 or 640. A typical root:darrow directory uses 750 and its grant uses 640. The runtime reads this authority; it never creates a standing grant. `/etc/eimemory` is writable by the runtime and cannot serve as the standing authority directory.
 
 The `code_automation_standing_grant.v1` contract names the grant ID, enabled flag, timezone-aware `not_before`, required `expires_at`, exact four-coordinate scope, repository root/remote/branch/remote-URL digest, Profile key and digest, registered class/source/detector/test-plan/digest routes, the five exact effects and a transaction limit of one. Explicit JSON null for `expires_at` means standing authority until root revocation; otherwise it must be a future timezone-aware timestamp. Missing, empty, boolean or numeric expiry is invalid. Missing, expired, disabled, revoked, unsafe or mismatched grants deny new delegation. Global `standing-grant.revoked`, per-scope `scope-<digest>.revoked`, or the existing code-evolution kill switch denies delegation. Healthy owners without a current incident stay idle without depending on a grant. Each child still expires within two days and permits only one transaction; standing validity never extends its observation or consumption contract.

@@ -22,6 +22,9 @@ RELEASE_REPORT_FAILURE_TEST_PLAN_ID = "release.closure-report-repair.v1"
 INCIDENT_ROUTING_REPAIR_TEST_PLAN_ID = "code.incident-routing-repair.v1"
 CODE_IMPLEMENTATION_CATALOG_TEST_PLAN_ID = "hongtu.code-implementation-provider.v1"
 DYNAMIC_CAPABILITY_GAP_TEST_PLAN_ID = "capability.gap-maintenance.v1"
+RECALL_QUALITY_WIRING_TEST_PLAN_ID = "memory.recall-quality-wiring.v1"
+CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID = "capability.evolution-wiring.v1"
+L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID = "l5.control-plane-wiring.v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,6 +120,73 @@ DYNAMIC_CAPABILITY_GAP_TEST_PLAN = ProtectedTestPlan(
             "tests/test_code_evolution_security.py",
             "tests/test_code_automation_policy_v2.py",
             "tests/test_knowledge_capability_bridge.py",
+        )),
+        ("full_suite", ("tests",)),
+    ),
+    full_suite_required=True,
+)
+
+
+RECALL_QUALITY_WIRING_TEST_PLAN = ProtectedTestPlan(
+    plan_id=RECALL_QUALITY_WIRING_TEST_PLAN_ID,
+    allowed_files=("eimemory/evaluation/recall_quality_contract.py",),
+    allowed_path_globs=(
+        "eimemory/evaluation/**",
+        "eimemory/config/**",
+        "eimemory/scheduler/**",
+    ),
+    phases=(
+        ("focused", (
+            "tests/test_repairable_evolution_defects.py",
+            "tests/test_production_real_query_gate.py",
+        )),
+        ("regression", (
+            "tests/test_code_evolution_security.py",
+            "tests/test_code_automation_policy_v2.py",
+        )),
+        ("full_suite", ("tests",)),
+    ),
+    full_suite_required=True,
+)
+
+CAPABILITY_EVOLUTION_WIRING_TEST_PLAN = ProtectedTestPlan(
+    plan_id=CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID,
+    allowed_files=("eimemory/governance/capability/capability_incubation.py",),
+    allowed_path_globs=("eimemory/governance/**", "eimemory/ops/**"),
+    phases=(
+        ("focused", (
+            "tests/test_repairable_evolution_defects.py",
+            "tests/test_dynamic_capability_evals.py",
+            "tests/test_capability_hypothesis_producer.py",
+        )),
+        ("regression", (
+            "tests/test_code_evolution_bridge_v2.py",
+            "tests/test_code_evolution_security.py",
+            "tests/test_code_automation_policy_v2.py",
+            "tests/test_knowledge_capability_bridge.py",
+        )),
+        ("full_suite", ("tests",)),
+    ),
+    full_suite_required=True,
+)
+
+L5_CONTROL_PLANE_WIRING_TEST_PLAN = ProtectedTestPlan(
+    plan_id=L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID,
+    allowed_files=(
+        "eimemory/governance/l5/l5_reader.py",
+        "deploy/refresh_user_control_plane_commit.py",
+    ),
+    allowed_path_globs=("eimemory/governance/**",),
+    phases=(
+        ("focused", (
+            "tests/test_repairable_evolution_defects.py",
+            "tests/test_l5_product_completion.py",
+            "tests/test_l5_readiness.py",
+        )),
+        ("regression", (
+            "tests/test_l5_v3_release_independence.py",
+            "tests/test_code_evolution_security.py",
+            "tests/test_code_automation_policy_v2.py",
         )),
         ("full_suite", ("tests",)),
     ),
@@ -222,6 +292,9 @@ _PLANS = {
     RUNTIME_IDENTITY_DRIFT_TEST_PLAN_ID: RUNTIME_IDENTITY_DRIFT_TEST_PLAN,
     RELEASE_CLOSURE_FAILURE_TEST_PLAN_ID: RELEASE_CLOSURE_FAILURE_TEST_PLAN,
     INCIDENT_ROUTING_REPAIR_TEST_PLAN_ID: INCIDENT_ROUTING_REPAIR_TEST_PLAN,
+    RECALL_QUALITY_WIRING_TEST_PLAN_ID: RECALL_QUALITY_WIRING_TEST_PLAN,
+    CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID: CAPABILITY_EVOLUTION_WIRING_TEST_PLAN,
+    L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID: L5_CONTROL_PLANE_WIRING_TEST_PLAN,
 }
 
 
@@ -244,6 +317,9 @@ def allowed_files_for_incident(incident_class: str, *, test_plan_id: str = "") -
         "code.incident_routing_stale": INCIDENT_ROUTING_REPAIR_TEST_PLAN_ID,
         "code.system_repair_policy_stale": INCIDENT_ROUTING_REPAIR_TEST_PLAN_ID,
         "capability.gap_maintenance": DYNAMIC_CAPABILITY_GAP_TEST_PLAN_ID,
+        "memory.recall_quality_wiring": RECALL_QUALITY_WIRING_TEST_PLAN_ID,
+        "capability.evolution_wiring": CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID,
+        "l5.control_plane_wiring": L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID,
     }
     expected_plan = plan_by_incident.get(incident)
     if expected_plan is None:
@@ -268,6 +344,9 @@ def path_allowed_for_incident(incident_class: str, path: str, *, test_plan_id: s
         "code.incident_routing_stale": INCIDENT_ROUTING_REPAIR_TEST_PLAN_ID,
         "code.system_repair_policy_stale": INCIDENT_ROUTING_REPAIR_TEST_PLAN_ID,
         "capability.gap_maintenance": DYNAMIC_CAPABILITY_GAP_TEST_PLAN_ID,
+        "memory.recall_quality_wiring": RECALL_QUALITY_WIRING_TEST_PLAN_ID,
+        "capability.evolution_wiring": CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID,
+        "l5.control_plane_wiring": L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID,
     }
     expected_plan = plan_by_incident.get(incident)
     if expected_plan is None:
@@ -353,6 +432,12 @@ __all__ = [
     "RELEASE_REPORT_FAILURE_TEST_PLAN",
     "INCIDENT_ROUTING_REPAIR_TEST_PLAN",
     "INCIDENT_ROUTING_REPAIR_TEST_PLAN_ID",
+    "RECALL_QUALITY_WIRING_TEST_PLAN",
+    "RECALL_QUALITY_WIRING_TEST_PLAN_ID",
+    "CAPABILITY_EVOLUTION_WIRING_TEST_PLAN",
+    "CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID",
+    "L5_CONTROL_PLANE_WIRING_TEST_PLAN",
+    "L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID",
     "ProtectedTestPlan",
     "allowed_files_for_incident",
     "path_allowed_for_incident",

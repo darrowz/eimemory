@@ -244,6 +244,17 @@ def _source_fence(runtime: Any, selected: dict, scope: ScopeRef, record: Any, in
                 expected_commit=selected['release'].commit) != incident['incident_digest']:
             raise ValueError('repair_current_observation_unverified')
         return {'incident_digest': incident['incident_digest']}
+    if incident['incident_class'] in {
+        'memory.recall_quality_wiring',
+        'capability.evolution_wiring',
+        'l5.control_plane_wiring',
+    }:
+        from eimemory.ops.repairable_evolution_defects import current_repairable_evolution_incident
+        if current_repairable_evolution_incident(
+                runtime.store, scope=scope, expected_commit=selected['release'].commit,
+                incident_class=incident['incident_class']) != incident['incident_digest']:
+            raise ValueError('repairable_evolution_current_observation_unverified')
+        return {'incident_digest': incident['incident_digest']}
     # A router failure has no native current-success retirement fence yet.
     # Keep manual recovery available, but never derive automatic new authority.
     raise ValueError('incident_current_authority_not_supported')
@@ -406,6 +417,17 @@ def _verify_prior_unconsumed_retired(runtime: Any, root: Path, intent: dict, pol
     elif incident['incident_class'] == 'code.system_repair_policy_stale':
         from eimemory.ops.system_code_repair_failure import current_system_code_repair_failure
         current = current_system_code_repair_failure(runtime.store, scope=previous_scope, expected_commit=release.commit)
+        if current is None or current == incident['incident_digest']:
+            raise ValueError('prior_policy_currentness_unverified')
+    elif incident['incident_class'] in {
+        'memory.recall_quality_wiring',
+        'capability.evolution_wiring',
+        'l5.control_plane_wiring',
+    }:
+        from eimemory.ops.repairable_evolution_defects import current_repairable_evolution_incident
+        current = current_repairable_evolution_incident(
+            runtime.store, scope=previous_scope, expected_commit=release.commit,
+            incident_class=incident['incident_class'])
         if current is None or current == incident['incident_digest']:
             raise ValueError('prior_policy_currentness_unverified')
     else:

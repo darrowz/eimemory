@@ -68,6 +68,7 @@ DENY_SELF_PATH_GLOBS: tuple[str, ...] = (
     "eimemory/governance/release/closure_verdict.py",
     "eimemory/governance/release/closure_blockers.py",
     "eimemory/ops/runtime_identity_drift.py",
+    "eimemory/ops/repairable_evolution_defects.py",
     "eimemory/ops/release_closure_failure.py",
     "eimemory/governance/l5/l5_product_completion.py",
     "eimemory/governance/l5_product_completion.py",

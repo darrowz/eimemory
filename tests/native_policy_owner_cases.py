@@ -625,7 +625,8 @@ def test_native_standing_grant_preparation_uses_real_coordinates_without_an_inci
     grant = prepared['grant']
     assert grant['scope'] == asdict(f.scope) and grant['repository'] == f.grant['repository']
     assert grant['profile_digest'] == f.grant['profile_digest']
-    assert set(grant['routes']) == {'deployment.runtime_commit_drift', 'release.closure_internal_failure', 'release.closure_report_failure'}
+    from eimemory.governance.evolution.code_automation_policy_grant import SUPPORTED_CLASSES
+    assert set(grant['routes']) == set(SUPPORTED_CLASSES)
     assert prepared['repository_commit'] == f.release.commit and prepared['receipt_id'] == f.release.receipt_id
     assert prepared['child_policy_issued'] is False and prepared['incident_created'] is False and prepared['l5_origin_verified'] is False
     assert not f.destination.exists() and not owner.standing_grant_path(f.scope).exists() and not _state(f).exists()

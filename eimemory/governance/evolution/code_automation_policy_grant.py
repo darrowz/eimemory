@@ -27,7 +27,15 @@ from eimemory.governance.release.closure_verdict import report_digest
 
 from eimemory.contracts.user_control_plane import user_mode, account as user_account
 
-SUPPORTED_CLASSES = ('deployment.runtime_commit_drift', 'release.closure_internal_failure', 'release.closure_report_failure')
+SUPPORTED_CLASSES = (
+    'deployment.runtime_commit_drift',
+    'release.closure_internal_failure',
+    'release.closure_report_failure',
+    'code.system_repair_policy_stale',
+    'memory.recall_quality_wiring',
+    'capability.evolution_wiring',
+    'l5.control_plane_wiring',
+)
 
 
 def _runtime_git(root: Path, account: Any, *arguments: str) -> str:

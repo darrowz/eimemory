@@ -35,6 +35,7 @@ def _run_system_code_maintenance(
             "reason": "apply_disabled", "repair_complete": False,
             "runtime_identity": _skipped(), "system_code_repair": _skipped(),
             "native_policy_owner": _skipped(),
+            "repairable_evolution": _skipped(),
             "system_code_repair_failure": _skipped(), "code_evolution": _skipped(),
         }
     if detect_and_route is not True:
@@ -75,6 +76,32 @@ def _run_system_code_maintenance(
         and ((detector.get("status") == "current" and detector.get("ok") is True)
              or (detector.get("status") == "drift_detected" and detector.get("ok") is False
                  and isinstance(detector.get("incident"), Mapping) and detector.get("incident_record_id")))
+    )
+    from eimemory.ops.repairable_evolution_defects import (
+        inspect_repairable_evolution_defects, validate_repairable_evolution_report,
+    )
+    if detector_valid and detector.get("status") == "current" and detector.get("ok") is True:
+        repairable = _call(
+            lambda: inspect_repairable_evolution_defects(
+                runtime, scope=scope_ref, detected_at=detected_at),
+            "repairable_evolution",
+        )
+    else:
+        repairable = {
+            "ok": True, "status": "skipped",
+            "reason": "runtime_identity_not_current" if detector_valid else "runtime_identity_unverified",
+        }
+    repairable_valid = bool(
+        repairable.get("status") == "skipped"
+        or (repairable.get("schema") == "repairable_evolution_defects.v1"
+            and validate_repairable_evolution_report(
+                {k: v for k, v in repairable.items()
+                 if k not in {"incident_record_id", "current_observation_record_id", "managed_incident_proof",
+                              "error", "errors"}})
+            and not repairable.get("error")
+            and ((repairable.get("status") in {"non_actionable", "unavailable"} and repairable.get("ok") is True)
+                 or (repairable.get("status") == "failure_detected" and repairable.get("ok") is False
+                     and isinstance(repairable.get("incident"), dict) and repairable.get("incident_record_id"))))
     )
     if detector_valid:
         policy_owner = _call(
@@ -126,15 +153,16 @@ def _run_system_code_maintenance(
              or (failure.get("status") == "failure_detected" and failure.get("ok") is False
                  and isinstance(failure.get("incident"), Mapping) and failure.get("incident_record_id")))
     )
-    execution_ok = bool(detector_valid and policy_owner.get("ok") is True and route.get("ok") is True
+    execution_ok = bool(detector_valid and repairable_valid and policy_owner.get("ok") is True and route.get("ok") is True
                         and failure_valid and recovery.get("ok") is True)
     recovery_deferred = _recovery_deferred(recovery)
     status = "blocked" if not execution_ok else (
         "deferred" if recovery_deferred or route.get("status") == "deferred" else (
         "processed" if route.get("processed") or recovery.get("resumed_count", 0) else (
-            "observed" if detector.get("incident_record_id") or failure.get("incident_record_id") else "idle")))
+            "observed" if detector.get("incident_record_id") or repairable.get("incident_record_id") or failure.get("incident_record_id") else "idle")))
     observed_ids = list(dict.fromkeys(value for value in
-        (detector.get('incident_record_id'), failure.get('incident_record_id')) if value))
+        (detector.get('incident_record_id'), repairable.get('incident_record_id'),
+         failure.get('incident_record_id')) if value))
     ingress_observations = [observe_native_incident(runtime, scope=scope_ref, record_id=value) for value in observed_ids]
     return {
         "schema": "system_code_maintenance.v1", "report_type": "code_evolution_maintenance",
@@ -144,7 +172,8 @@ def _run_system_code_maintenance(
         "reason": ("existing_lease_busy" if recovery_deferred else
                    "manual_policy_preserved" if status == "deferred" else "")
                   if execution_ok else "system_maintenance_incomplete",
-        "runtime_identity": detector, "system_code_repair": route,
+        "runtime_identity": detector, "repairable_evolution": repairable,
+        "system_code_repair": route,
         "native_policy_owner": policy_owner,
         "managed_knowledge_checkpoint":managed_checkpoint,
         "system_code_repair_failure": failure, "code_evolution": recovery,
@@ -171,8 +200,8 @@ def _not_run_report(reason: str) -> dict[str, Any]:
         "ok": False, "execution_ok": False, "status": "blocked", "reason": reason,
         "repair_complete": False, "system_detection_enabled": False,
         **{stage: {"ok": False, "status": "not_run", "reason": reason}
-           for stage in ("runtime_identity", "native_policy_owner", "system_code_repair",
-                         "system_code_repair_failure", "code_evolution")},
+           for stage in ("runtime_identity", "repairable_evolution", "native_policy_owner",
+                         "system_code_repair", "system_code_repair_failure", "code_evolution")},
     }
 
 
