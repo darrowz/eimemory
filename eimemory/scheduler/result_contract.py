@@ -1107,24 +1107,33 @@ def _explicit_monitor_diagnostics(value: object) -> dict:
 
 _COLLECTION_DIAGNOSTIC_ERRORS = frozenset({
     "fetch failed",
+    "fetch blocked",
     "unsafe fetch URL",
     "missing source URI",
     "invalid GitHub URL",
     "collect_external_sources_unavailable",
     "collection_failed",
 })
+_COLLECTION_DIAGNOSTIC_SOURCE_KINDS = frozenset({"news", "rss", "url", "paper"})
 
 
 def _external_collection_diagnostics(report: object) -> dict:
     """Count allowlisted collection errors. Never copy URLs or exception text."""
     errors = report.get("errors") if isinstance(report, dict) else None
     counts: dict[str, int] = {}
+    kinds: dict[str, int] = {}
     if isinstance(errors, list):
         for item in errors[:50]:
             raw = item.get("error") if isinstance(item, dict) else ""
             code = raw if isinstance(raw, str) and raw in _COLLECTION_DIAGNOSTIC_ERRORS else "reason_not_allowlisted"
             counts[code] = counts.get(code, 0) + 1
-    return {"error_codes": counts}
+            kind = item.get("source_kind") if isinstance(item, dict) else ""
+            if isinstance(kind, str) and kind in _COLLECTION_DIAGNOSTIC_SOURCE_KINDS:
+                kinds[kind] = kinds.get(kind, 0) + 1
+    payload = {"error_codes": counts}
+    if kinds:
+        payload["source_kinds"] = kinds
+    return payload
 
 
 def _known_lane_call_evidence(report: dict) -> dict:

@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.94" src="https://img.shields.io/badge/version-1.15.94-blue">
+  <img alt="Package version 1.15.95" src="https://img.shields.io/badge/version-1.15.95-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,7 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.94, source package)
+## Current package status (1.15.95, source package)
+
+The [1.15.95 release notes](docs/releases/v1.15.95.md) let official PrivateUsers units recognize an already-installed root standing grant without disabling the sandbox or weakening the root-control check, and classify upstream HTTP 403/429 collection failures as `fetch blocked`. These changes do not invent catalog or recall passes, lower L5 thresholds, or certify product L5 completion.
 
 The [1.15.94 release notes](docs/releases/v1.15.94.md) classify the 1.15.93 repairable-evolution detector on the official production path map and add an official exact `code.implementation` Profile bootstrap. The generic `l5.default` selector is unchanged. Standing-grant preparation can now name `code.implementation.exact` without lowering thresholds or installing a grant in the package. These changes do not invent catalog or recall passes or certify product L5 completion.
 

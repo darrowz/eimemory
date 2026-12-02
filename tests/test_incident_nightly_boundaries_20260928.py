@@ -86,7 +86,27 @@ def test_diagnostics_keep_bounded_collection_error_without_urls():
     assert diagnostics["first_failed_step"] == "external_collection"
     collection = diagnostics["external_collection"]
     assert collection["error_codes"] == {"fetch failed": 1}
+    assert collection["source_kinds"] == {"url": 1}
     assert "secret.example" not in str(collection)
+
+
+def test_diagnostics_allowlist_fetch_blocked_without_urls():
+    from eimemory.scheduler.result_contract import nightly_result_diagnostics
+    report = {
+        "external_collection": {
+            "ok": False,
+            "error_count": 3,
+            "errors": [
+                {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai", "error": "fetch blocked"},
+                {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai_2", "error": "fetch blocked"},
+                {"source_kind": "paper", "source_id": "src_native_arxiv_cs_ai_3", "error": "fetch blocked"},
+            ],
+        }
+    }
+    collection = nightly_result_diagnostics(report, [])["external_collection"]
+    assert collection["error_codes"] == {"fetch blocked": 3}
+    assert collection["source_kinds"] == {"paper": 3}
+    assert "arxiv.org" not in str(collection)
 
 
 def test_inconsistent_wait_with_failed_execution_is_not_hidden():

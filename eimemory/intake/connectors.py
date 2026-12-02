@@ -168,7 +168,9 @@ def fetch_arxiv(query: str, fetch_text_func: FetchTextFunc) -> FetchResult:
     url = build_arxiv_api_url(query)
     try:
         return parse_arxiv_xml(fetch_text_func(url))
-    except Exception:
+    except Exception as exc:
+        if _is_http_block_or_rate_limit(exc):
+            return _safe_error("fetch blocked", metadata={"url": url})
         return _safe_error("fetch failed", metadata={"url": url})
 
 
@@ -360,7 +362,9 @@ def collect_from_source_entry(source: Any, fetch_text: FetchTextFunc | None = No
         return _safe_error("unsafe fetch URL")
     try:
         return parser(fetch_text(fetch_url))
-    except Exception:
+    except Exception as exc:
+        if _is_http_block_or_rate_limit(exc):
+            return _safe_error("fetch blocked", metadata={"url": fetch_url})
         return _safe_error("fetch failed", metadata={"url": fetch_url})
 
 

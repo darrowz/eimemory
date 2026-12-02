@@ -71,6 +71,75 @@ def standing_revocation_path(scope: ScopeRef | Mapping[str, Any]) -> Path:
     return STANDING_AUTHORITY_DIRECTORY / ('scope-' + _scope_key(scope) + '.revoked')
 
 
+def _uid_map_rows() -> list[tuple[int, int, int]] | None:
+    try:
+        rows = [tuple(map(int, line.split())) for line in
+                Path('/proc/self/uid_map').read_text().splitlines() if line.strip()]
+    except (OSError, ValueError):
+        return None
+    if not rows or any(len(row) != 3 or row[2] <= 0 for row in rows):
+        return None
+    return rows
+
+
+def _overflow_uid() -> int:
+    try:
+        return int(Path('/proc/sys/kernel/overflowuid').read_text().strip())
+    except (OSError, ValueError):
+        return 65534
+
+
+def _probe_host_root_owner(path: Path, info: os.stat_result) -> bool:
+    """Admit overflowuid only when the unsandboxed user manager sees host uid 0.
+
+    systemd PrivateUsers leaves unmapped owners, including host root, as the
+    kernel overflow uid. An unsandboxed ``systemd-run --user`` lstat is the
+    official proof that the same inode is still host-root owned. Probe
+    failure stays fail-closed. This does not change permissions, mounts, or
+    the PrivateUsers sandbox, and does not treat in-namespace uid 0 as root.
+    """
+    if info.st_uid != _overflow_uid():
+        return False
+    code = ('import os,sys,json; s=os.lstat(sys.argv[1]); '
+            'print(json.dumps([s.st_uid,s.st_dev,s.st_ino,s.st_mode,s.st_ctime_ns]))')
+    try:
+        result = subprocess.run([
+            '/usr/bin/systemd-run', '--user', '--wait', '--pipe', '--collect',
+            '--quiet', '/usr/bin/python3', '-I', '-B', '-c', code, str(path)],
+            capture_output=True, text=True, timeout=10,
+            env={key: value for key, value in os.environ.items()
+                 if key in {'PATH', 'HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'}})
+        if result.returncode != 0 or len(result.stdout) > 512:
+            return False
+        values = json.loads(result.stdout)
+        return (isinstance(values, list) and all(type(v) is int for v in values)
+                and values == [0, info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns])
+    except (OSError, ValueError, subprocess.TimeoutExpired):
+        return False
+
+
+def _is_host_root_owned(path: Path, info: os.stat_result, *, cache: dict | None = None) -> bool:
+    key = (str(path), info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns, info.st_uid)
+    if cache is not None and key in cache:
+        return cache[key]
+    rows = _uid_map_rows()
+    if rows is None or rows == [(0, 0, 4294967295)]:
+        ok = info.st_uid == 0
+    else:
+        mapped = next((inside for inside, outside, length in rows if outside == 0 and length), None)
+        if mapped is not None:
+            ok = info.st_uid == mapped
+        elif info.st_uid != _overflow_uid():
+            # In-namespace uid 0 is the service user under PrivateUsers=self,
+            # not host root. Only overflowuid may be submitted to the probe.
+            ok = False
+        else:
+            ok = _probe_host_root_owner(path, info)
+    if cache is not None:
+        cache[key] = ok
+    return ok
+
+
 def _secure_read_standing_grant(scope: ScopeRef | Mapping[str, Any]) -> dict:
     path = standing_grant_path(scope)
     if policy_api._v2_no_symlink(path, missing_ok=False):
@@ -81,9 +150,12 @@ def _secure_read_standing_grant(scope: ScopeRef | Mapping[str, Any]) -> dict:
         raw = read_user_authority(path)
     else:
         # Unlike /etc/eimemory, every authority directory is root controlled.
+        # In a PrivateUsers namespace, host root appears as overflowuid; still
+        # require a host-root proof and never treat the service user as root.
+        owned = {}
         for directory in (path.parent, *path.parent.parents):
             info = directory.lstat()
-            if (not stat.S_ISDIR(info.st_mode) or info.st_uid != 0
+            if (not stat.S_ISDIR(info.st_mode) or not _is_host_root_owned(directory, info, cache=owned)
                     or (stat.S_IMODE(info.st_mode) & 0o022
                         and not (directory != path.parent and info.st_mode & stat.S_ISVTX))):
                 raise ValueError('standing_grant_parent_not_root_controlled')
@@ -92,7 +164,8 @@ def _secure_read_standing_grant(scope: ScopeRef | Mapping[str, Any]) -> dict:
         try:
             info = os.fstat(descriptor)
             named = path.lstat()
-            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_uid != 0
+            if (not stat.S_ISREG(info.st_mode) or info.st_nlink != 1
+                    or not _is_host_root_owned(path, info, cache=owned)
                     or stat.S_IMODE(info.st_mode) not in {0o600, 0o640}
                     or (info.st_dev, info.st_ino) != (named.st_dev, named.st_ino)
                     or info.st_size > 65536):

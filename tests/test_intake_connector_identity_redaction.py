@@ -50,3 +50,13 @@ def test_chatpaper_final_failure_never_retains_credential_query_values(primary_f
     assert r.metadata['url']=='[redacted]'
     assert r.metadata['category_errors']
     assert all('http' not in str(error) for error in r.metadata['category_errors'])
+
+
+def test_arxiv_http_block_is_classified_not_generic_fetch_failed():
+    from io import BytesIO
+    from urllib.error import HTTPError
+    source = SimpleNamespace(source_kind='paper', uri='https://arxiv.org/abs/2012.12104v1', metadata={})
+    def fetch(url):
+        raise HTTPError(url, 403, 'Forbidden', None, BytesIO(b''))
+    result = collect_from_source_entry(source, fetch_text=fetch)
+    assert not result.ok and result.error == 'fetch blocked'

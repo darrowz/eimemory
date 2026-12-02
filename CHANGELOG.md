@@ -1,3 +1,9 @@
+## [1.15.95]
+
+- Official PrivateUsers units can recognize a root-owned standing grant without disabling the sandbox or treating in-namespace uid 0 as host root. Admission still requires a host-root proof on the same inode.
+- Native collection records HTTP 403/429 as `fetch blocked` and nightly diagnostics may count that code and the allowlisted source kind, still without URLs or exception text.
+- These changes do not invent catalog or recall passes, lower L5 thresholds, or certify product L5 completion. See `docs/releases/v1.15.95.md`.
+
 ## [1.15.94]
 
 - `eimemory/ops/repairable_evolution_defects.py` is classified on `memory.governance`, `code.evolution`, and `deployment.runtime`, so the 1.15.93 detector is no longer an unknown production path.
