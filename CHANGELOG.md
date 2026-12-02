@@ -1,5 +1,6 @@
 ## [1.15.97]
 
+- The official Hermes plugin-package acceptance test now expects the `pre_api_request` hook alongside the existing host callbacks.
 - Official Hermes delivery acknowledgement now snapshots `pm:` citations from the model-facing `pre_api_request` payload. Turn-finalizer persist cleanup that later drops the `api_content` sidecar can no longer hide a real delivery from `post_llm_call`.
 - A prefetch result that never appears in the request (timeout, spill, MoA, or a dropped host sidecar) is still not treated as delivery. Assistant citations and current-turn history evidence keep their existing meaning.
 - These changes do not invent natural labels, treat smoke as judged quality, lower L5 or recall thresholds, or certify product L5 completion. See `docs/releases/v1.15.97.md`.

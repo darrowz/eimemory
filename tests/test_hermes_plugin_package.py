@@ -95,6 +95,7 @@ def test_hermes_hook_plugin_registers_official_host_callbacks() -> None:
     assert set(registered.keys()) == {
         "pre_gateway_dispatch",
         "pre_llm_call",
+        "pre_api_request",
         "post_llm_call",
         "post_tool_call",
     }

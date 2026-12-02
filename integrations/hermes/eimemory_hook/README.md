@@ -1,7 +1,7 @@
 # eimemory Hermes hook bridge
 
 This plugin registers official Hermes host callbacks (`pre_gateway_dispatch`,
-`pre_llm_call`, `post_llm_call`) and synchronous `tool_execution` middleware.
+`pre_llm_call`, `pre_api_request`, `post_llm_call`) and synchronous `tool_execution` middleware.
 Older hosts without middleware use `post_tool_call` instead. It resolves the exact
 MemoryManager-owned `eimemory` provider through the packaged, session-scoped
 registry.
