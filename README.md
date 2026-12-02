@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.96" src="https://img.shields.io/badge/version-1.15.96-blue">
+  <img alt="Package version 1.15.97" src="https://img.shields.io/badge/version-1.15.97-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,7 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.96, source package)
+## Current package status (1.15.97, source package)
+
+The [1.15.97 release notes](docs/releases/v1.15.97.md) close a Hermes delivery-archive gap: official `pre_api_request` snapshots `pm:` citations from the exact model-facing request, so later persist cleanup that drops the `api_content` sidecar can no longer hide a real delivery from `post_llm_call`. Offered prefetch that never reached the request is still not acknowledged. These changes do not invent labels, treat smoke as judged quality, lower thresholds, or certify product L5 completion.
 
 The [1.15.96 release notes](docs/releases/v1.15.96.md) keep official collection diagnostics honest about upstream HTTP 403/429 `fetch blocked` results, but no longer treat a pure upstream block as a fatal official nightly failure. Sources stay enabled and thresholds are unchanged. These changes do not invent catalog or recall passes, lower L5 thresholds, or certify product L5 completion.
 

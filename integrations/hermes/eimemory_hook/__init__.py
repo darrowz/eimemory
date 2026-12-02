@@ -162,6 +162,23 @@ def register(ctx) -> None:
         except Exception:
             return
 
+    def pre_api_request(**kwargs: Any) -> None:
+        """Snapshot citations in the exact model-facing request bytes."""
+        session_id = str(kwargs.get("session_id") or "").strip()
+        provider = get_hermes_provider(session_id)
+        observer = getattr(provider, "observe_model_facing_request", None) if provider is not None else None
+        if not callable(observer):
+            return
+        try:
+            observer(
+                request_messages=kwargs.get("request_messages"),
+                conversation_history=kwargs.get("conversation_history") or kwargs.get("messages"),
+                session_id=session_id,
+                turn_id=str(kwargs.get("turn_id") or kwargs.get("api_request_id") or ""),
+            )
+        except Exception:
+            return
+
     def pre_llm_call(user_message: str = "", **kwargs: Any) -> None:
         bind_pending_external_delivery_captures()
         session_id = str(kwargs.get("session_id") or "").strip()
@@ -262,6 +279,7 @@ def register(ctx) -> None:
     if callable(register_hook):
         register_hook("pre_gateway_dispatch", pre_gateway_dispatch)
         register_hook("pre_llm_call", pre_llm_call)
+        register_hook("pre_api_request", pre_api_request)
         register_hook("post_llm_call", post_llm_call)
         if not callable(register_middleware):
             register_hook("post_tool_call", post_tool_call)

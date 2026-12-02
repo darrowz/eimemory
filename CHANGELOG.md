@@ -1,3 +1,9 @@
+## [1.15.97]
+
+- Official Hermes delivery acknowledgement now snapshots `pm:` citations from the model-facing `pre_api_request` payload. Turn-finalizer persist cleanup that later drops the `api_content` sidecar can no longer hide a real delivery from `post_llm_call`.
+- A prefetch result that never appears in the request (timeout, spill, MoA, or a dropped host sidecar) is still not treated as delivery. Assistant citations and current-turn history evidence keep their existing meaning.
+- These changes do not invent natural labels, treat smoke as judged quality, lower L5 or recall thresholds, or certify product L5 completion. See `docs/releases/v1.15.97.md`.
+
 ## [1.15.96]
 
 - Official nightly still records upstream HTTP 403/429 as `fetch blocked` and keeps those sources enabled. A collection step whose only issues are those upstream blocks no longer fails the whole nightly or its exit code.

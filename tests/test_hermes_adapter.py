@@ -1353,11 +1353,62 @@ def test_current_turn_evidence_reads_only_newest_user_message() -> None:
     assert host_message_text([{"type": "text", "text": "a"}, "b", {"type": "image"}]) == "a\nb"
 
 
+def test_pre_api_request_snapshot_acks_when_post_history_is_cleaned() -> None:
+    """Hermes persist cleanup may drop api_content before post_llm_call.
+
+    The exact request sent to the model still carries the injected context.
+    Snapshot that payload at pre_api_request; do not treat a cleaned later
+    history as proof that the prefetch was dropped.
+    """
+    provider, client = _provider()
+    query = "Compare the retrieval contract."
+    request_messages = [
+        {"role": "assistant", "content": "earlier"},
+        {"role": "user", "content": query + "\n<memory-context>[" + _CITE + "]</memory-context>"},
+    ]
+    provider.on_pre_llm_call(user_message=query, session_id="hermes-session", turn_id="t")
+    provider.prefetch(query, session_id="hermes-session")
+    assert provider.observe_model_facing_request(
+        request_messages=request_messages, session_id="hermes-session", turn_id="t",
+    ) == [_CITE]
+    # Post-finalizer history no longer has the sidecar or injected bytes.
+    provider.on_post_llm_call(
+        user_message=query, assistant_message="Answer without citations.",
+        session_id="hermes-session", turn_id="t", injected_citations=[],
+    )
+    ack = next(params for method, params in client.calls if method == "adapter.proactive_ack")
+    terminal = next(params for method, params in client.calls if method == "adapter.proactive_terminal")
+    assert ack["injected_citations"] == [_CITE] and ack["decision_id"] == "pd:hermes-turn"
+    assert terminal["used_citations"] == []
+
+
+def test_pre_api_request_without_citations_does_not_ack_offered_prefetch() -> None:
+    provider, client = _provider()
+    query = "Compare the retrieval contract."
+    provider.on_pre_llm_call(user_message=query, session_id="hermes-session", turn_id="t")
+    provider.prefetch(query, session_id="hermes-session")
+    assert provider.observe_model_facing_request(
+        request_messages=[{"role": "user", "content": query}],
+        session_id="hermes-session", turn_id="t",
+    ) == []
+    provider.on_post_llm_call(
+        user_message=query, assistant_message="Answer.",
+        session_id="hermes-session", turn_id="t", injected_citations=[],
+    )
+    methods = [method for method, _ in client.calls]
+    assert "adapter.proactive_ack" not in methods
+    terminal = next(params for method, params in client.calls if method == "adapter.proactive_terminal")
+    assert terminal["used_citations"] == []
+
+
 def test_hook_bridge_passes_current_turn_evidence(monkeypatch) -> None:
     import integrations.hermes.eimemory_hook as hook_module  # noqa: F401  (import path check only)
     source = open(hook_module.__file__, encoding="utf-8").read()
     assert "current_turn_injected_citations(kwargs.get(\"conversation_history\"))" in source
     assert "injected_citations=injected" in source
+    assert "register_hook(\"pre_api_request\", pre_api_request)" in source
+    assert "observe_model_facing_request" in source
+    assert "request_messages=kwargs.get(\"request_messages\")" in source
 
 
 def test_explicit_recall_tool_uses_its_own_long_timeout_client(monkeypatch) -> None:

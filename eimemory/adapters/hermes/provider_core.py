@@ -222,6 +222,7 @@ class HermesMemoryProviderCore:
         self._automatic_prefetch_blocked_reason = ""
         self._automatic_prefetch_blocked_count = 0
         self._pending_proactive: OrderedDict[tuple[str, ...], dict[str, Any]] = OrderedDict()
+        self._model_facing_citations: OrderedDict[tuple[str, str], list[str]] = OrderedDict()
         self._pending_terminal_retries: OrderedDict[str, dict[str, Any]] = OrderedDict()
         self._max_terminal_retries = self._max_prefetch_cache_entries * 2
         self._terminal_retry_evidence: OrderedDict[str, dict[str, Any]] = OrderedDict()
@@ -620,6 +621,47 @@ class HermesMemoryProviderCore:
             },
         )
 
+    def observe_model_facing_request(
+        self,
+        *,
+        request_messages: Any = None,
+        conversation_history: Any = None,
+        session_id: str = "",
+        turn_id: str = "",
+    ) -> list[str]:
+        """Snapshot ``pm:`` citations from the exact request about to be sent.
+
+        Hermes fires ``pre_api_request`` after prefetch is stamped into the API
+        payload and before turn-finalizer persist cleanup. ``post_llm_call`` may
+        later see a cleaned user row without the ``api_content`` sidecar.
+        Citations that never appear in the request (dropped prefetch, timeout,
+        spill, MoA) are not recorded.
+        """
+
+        session = str(session_id or self._session_id).strip() or "hermes-session"
+        host_turn = str(turn_id or "").strip()
+        found = current_turn_injected_citations(request_messages)
+        if not found:
+            found = current_turn_injected_citations(conversation_history)
+        if not found:
+            return []
+        key = (session, host_turn)
+        with self._lock:
+            previous = set(self._model_facing_citations.get(key) or [])
+            merged = sorted(previous | set(found))
+            self._model_facing_citations[key] = merged
+            self._model_facing_citations.move_to_end(key)
+            while len(self._model_facing_citations) > self._max_prefetch_cache_entries:
+                self._model_facing_citations.popitem(last=False)
+        return merged
+
+    def _take_model_facing_citations(self, session: str, host_turn: str) -> set[str]:
+        with self._lock:
+            found = set(self._model_facing_citations.pop((session, host_turn), []) or [])
+            if host_turn:
+                found |= set(self._model_facing_citations.pop((session, ""), []) or [])
+            return found
+
     def on_pre_llm_call(
         self,
         *,
@@ -681,6 +723,7 @@ class HermesMemoryProviderCore:
         session = str(session_id or self._session_id).strip() or "hermes-session"
         host_turn = str(turn_id or "").strip()
         evidence = _bounded_citations(injected_citations)
+        evidence |= self._take_model_facing_citations(session, host_turn)
         cited = set(_PROACTIVE_CITATION.findall(assistant))
         key = self._prefetch_key(session, _bounded_text(user_message, 8_000))
         with self._lock:
