@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import argparse
+import os
 from dataclasses import asdict
 import json
 from math import isfinite
@@ -4036,6 +4037,18 @@ def main(argv: list[str] | None = None) -> int:
     pre_outcomes = _outcomes_before_runtime(parsed, settings)
     if pre_outcomes is not None:
         return pre_outcomes
+    try:
+        from eimemory.config.runtime_recall import (
+            GovernanceEnvironmentError,
+            apply_runtime_recall_environment,
+        )
+
+        apply_runtime_recall_environment(
+            config_directory=os.environ.get("EIMEMORY_CONFIG_DIR", ""),
+            root=settings.root,
+        )
+    except GovernanceEnvironmentError as exc:
+        return _print_error("runtime_recall_environment_invalid", exc)
     runtime = Runtime.create(root=settings.root)
     try:
         scope = hongtu_scope(

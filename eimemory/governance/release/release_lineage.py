@@ -258,6 +258,9 @@ def current_release_lineage(
         stored_current = _identity_from_payload(stored.get("current_release"))
         if not same_release_authority(stored_current, current_release):
             continue
+        # The first matching row is the newest attestation for this release.
+        # Do not fall through to an older evidence-free record when this one
+        # fails recomputation; that hid later official gate evidence.
         if not selected_ancestor_loaded:
             selected_ancestor = _newest_verified_ancestor(
                 runtime,
@@ -269,12 +272,8 @@ def current_release_lineage(
             )
             selected_ancestor_loaded = True
         stored_ancestor = _identity_from_payload(stored.get("ancestor_release"))
-        if stored_ancestor is None:
-            mismatch_seen = True
-            continue
-        if selected_ancestor != stored_ancestor:
-            mismatch_seen = True
-            continue
+        if stored_ancestor is None or selected_ancestor != stored_ancestor:
+            return {"ok": False, "error": "lineage_attestation_mismatch"}
         recomputed = _compute_lineage(
             runtime,
             scope=scope_ref,
@@ -286,8 +285,7 @@ def current_release_lineage(
             legacy_compatibility=legacy_compatibility,
         )
         if recomputed != stored:
-            mismatch_seen = True
-            continue
+            return {"ok": False, "error": "lineage_attestation_mismatch"}
         return _public_report(recomputed, record_id=record.record_id)
     if mismatch_seen:
         return {"ok": False, "error": "lineage_attestation_mismatch"}

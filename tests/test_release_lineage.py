@@ -2772,3 +2772,42 @@ def test_recall_budget_module_is_a_classified_production_path(tmp_path: Path) ->
 
     domains = {d for d, rules in DOMAIN_PATHS.items() if any(_path_matches_rule("eimemory/core/budgets.py", r) for r in rules)}
     assert {"memory.recall", "channel.delivery"} <= domains
+
+
+def test_current_lineage_does_not_select_older_evidence_free_record(tmp_path: Path) -> None:
+    """A newer attestation that fails recomputation must not hide behind an older one."""
+    repo = _repo(tmp_path)
+    prior_commit = _commit(repo, "eimemory/retrieval/engine.py", "prior\n", "prior")
+    current_commit = _commit(repo, "docs/current.md", "current\n", "current")
+    runtime = Runtime.create(root=tmp_path / "runtime")
+    try:
+        _receipt(runtime, SCOPE, prior_commit, "1.0.0")
+        current = _receipt(runtime, SCOPE, current_commit, "1.0.1")
+        runtime._test_runtime_commit = current.commit
+        older = record_release_lineage(runtime, scope=SCOPE, repo_root=repo, current_release=current)
+        newer = record_release_lineage(
+            runtime,
+            scope=SCOPE,
+            repo_root=repo,
+            current_release=current,
+            gate_evidence={"deployment.runtime": [current.receipt_id]},
+        )
+        assert older.get("ok") is True
+        assert newer.get("ok") is True
+        assert older["record_id"] != newer["record_id"]
+        stored = runtime.store.get_by_id(newer["record_id"], scope=SCOPE)
+        assert stored is not None
+        stored.content["lineage"]["domains"]["deployment.runtime"]["mode"] = "changed_unverified"
+        runtime.store.rewrite(stored)
+
+        resolved = current_release_lineage(
+            runtime,
+            scope=SCOPE,
+            repo_root=repo,
+            current_release=current,
+        )
+
+        assert resolved == {"ok": False, "error": "lineage_attestation_mismatch"}
+        assert resolved.get("record_id") != older["record_id"]
+    finally:
+        runtime.close()

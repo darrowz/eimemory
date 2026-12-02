@@ -90,3 +90,46 @@ def test_real_wrapper_executes_child_with_live_profile_order(tmp_path):
 def test_relative_profile_roots_rejected(tmp_path):
     with pytest.raises(GovernanceEnvironmentError):
         load_runtime_recall_environment("relative", tmp_path, base_environment={})
+
+
+def test_apply_runtime_recall_environment_merges_official_profiles(tmp_path):
+    from eimemory.config.runtime_recall import apply_runtime_recall_environment
+
+    config, root = tmp_path / "config", tmp_path / "data"
+    profile(config / "postgres.env", "EIMEMORY_POSTGRES_VECTOR_ENABLED=0\n")
+    profile(root / "state/vector-serving.env", "EIMEMORY_POSTGRES_VECTOR_ENABLED=1\n")
+    profile(config / "reranker.env", "EIMEMORY_RERANKER_ENABLED=1\n")
+    environ = {"PATH": "trusted", "EIMEMORY_RECALL_BUDGET_SECONDS": "3"}
+    profile(config / "recall.env", "EIMEMORY_RECALL_BUDGET_SECONDS=8\n")
+    changed = apply_runtime_recall_environment(
+        config_directory=config, root=root, environ=environ,
+    )
+    assert "EIMEMORY_POSTGRES_VECTOR_ENABLED" in changed
+    assert "EIMEMORY_RERANKER_ENABLED" in changed
+    assert "EIMEMORY_RECALL_BUDGET_SECONDS" in changed
+    assert environ["EIMEMORY_POSTGRES_VECTOR_ENABLED"] == "1"
+    assert environ["EIMEMORY_RERANKER_ENABLED"] == "1"
+    assert environ["EIMEMORY_RECALL_BUDGET_SECONDS"] == "8"
+    assert environ["PATH"] == "trusted"
+
+
+def test_apply_runtime_recall_environment_noop_without_roots():
+    from eimemory.config.runtime_recall import apply_runtime_recall_environment
+
+    environ = {"PATH": "trusted"}
+    assert apply_runtime_recall_environment(config_directory="", root="", environ=environ) == ()
+    assert environ == {"PATH": "trusted"}
+
+
+def test_apply_runtime_recall_environment_fails_closed_on_invalid_profile(tmp_path):
+    from eimemory.config.runtime_recall import (
+        GovernanceEnvironmentError, apply_runtime_recall_environment,
+    )
+
+    profile(tmp_path / "config/postgres.env", "not an assignment\n")
+    with pytest.raises(GovernanceEnvironmentError):
+        apply_runtime_recall_environment(
+            config_directory=tmp_path / "config",
+            root=tmp_path / "data",
+            environ={},
+        )

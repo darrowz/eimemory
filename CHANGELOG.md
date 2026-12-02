@@ -1,3 +1,9 @@
+## [1.15.90]
+
+- The CLI applies official RPC/nightly recall profiles from the configured config and data roots before opening a runtime, so ad-hoc `eimemory doctor` and L5 reads use the same engine identity as production instead of a silent SQLite-only fallback.
+- Current release lineage uses the newest attestation for the current release. If that record fails recomputation, the reader reports `lineage_attestation_mismatch` instead of returning an older evidence-free record.
+- These changes do not invent catalog or recall passes, install a standing automation policy, or lower L5 thresholds. See `docs/releases/v1.15.90.md`.
+
 ## [1.15.89]
 
 - Doctor L5 checks now recognize `l5_readiness.v4` and report the actual v4 gaps instead of treating a current reader envelope as missing legacy v1 gates.
