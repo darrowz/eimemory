@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.99" src="https://img.shields.io/badge/version-1.15.99-blue">
+  <img alt="Package version 1.15.100" src="https://img.shields.io/badge/version-1.15.100-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,7 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.99, source package)
+## Current package status (1.15.100, source package)
+
+The [1.15.100 release notes](docs/releases/v1.15.100.md) treat official `external_collection` as optional external intake: `fetch blocked` and `fetch failed` stay recorded honestly, but they no longer fail the nightly or its exit code when they are the only collection issues. Persist, authority, and other local errors stay fatal. Downstream paper promotion, research digest, source quality, collection policy, and source discovery already tolerate an empty or failed fetch. These changes do not invent catalog or recall passes, treat smoke as judged quality, lower thresholds, or certify product L5 completion.
 
 The [1.15.99 release notes](docs/releases/v1.15.99.md) stop official learn-watch and code-evolution grant admission from treating a temporarily non-active `code.implementation` definition as a missing `code.implementation.exact` Profile. The exact Profile and `l5.default` are unchanged; official incubation now runs before code evolution in the same nightly. These changes do not invent catalog or recall passes, treat smoke as judged quality, lower thresholds, or certify product L5 completion.
 

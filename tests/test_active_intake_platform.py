@@ -624,16 +624,33 @@ def test_nightly_jobs_reports_external_errors_without_failing(tmp_path) -> None:
     report = run_nightly_jobs(runtime, scope=scope, external_fetch_text=fake_fetch_text)
     reloaded_source = runtime.sources.list_sources()[0]
 
-    # BC-01: nested external_collection.ok=False flips top-level ok.
-    assert report["ok"] is False
+    # Optional external intake: nested ok stays false and the error is
+    # recorded, but collection itself is not a failed nightly step. A bare
+    # tmp runtime may still fail later core steps for unrelated reasons.
     assert report["external_collection"]["ok"] is False
+    assert report["external_collection"]["execution_ok"] is True
     assert report["external_collection"]["source_count"] == 1
     assert report["external_collection"]["written_count"] == 0
     assert report["external_collection"]["error_count"] == 1
     assert report["external_collection"]["errors"][0]["error"] == "fetch failed"
+    diagnostics = report["nightly_diagnostics"]
+    assert "external_collection" not in diagnostics["failed_steps"]
+    assert diagnostics["upstream_fetch_errors"] == ["external_collection"]
+    assert diagnostics["external_collection"]["error_codes"] == {"fetch failed": 1}
+    for name in (
+        "paper_promotion",
+        "research_digest",
+        "source_quality",
+        "collection_policy",
+        "source_discovery",
+    ):
+        assert name not in diagnostics["failed_steps"]
+    assert report["paper_promotion"]["ok"] is True
+    assert report["research_digest"]["ok"] is True
+    assert report["source_discovery"]["ok"] is True
     assert reloaded_source.last_scanned_at
     assert reloaded_source.metadata["last_scan"]["status"] == "error"
-    assert reloaded_source.metadata["last_scan"]["error"]
+    assert reloaded_source.metadata["last_scan"]["error"] == "fetch failed"
 
 
 def test_nightly_jobs_fetch_persist_and_promote_paper_candidates(tmp_path) -> None:

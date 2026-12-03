@@ -1,3 +1,10 @@
+## [1.15.100]
+
+- Official nightly now treats `external_collection` as optional external intake. `fetch blocked` and `fetch failed` remain recorded honestly in the step report and diagnostics, but they no longer mark the whole nightly failed or force exit code 1 when they are the only collection issues.
+- Persist errors, authority failures, and other non-fetch collection errors stay fatal. Downstream `paper_promotion`, `research_digest`, `source_quality`, `collection_policy`, and `source_discovery` already complete without requiring a successful fetch.
+- Official Hermes and Codex plugin manifests now match package version 1.15.100, so the official installer version check can pass.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower L5 thresholds, or certify product L5 completion. See `docs/releases/v1.15.100.md`.
+
 ## [1.15.99]
 
 - Official standing-grant and provider-authority identity now admits the active `code.implementation.exact` Profile digest even when that exact definition is temporarily not active (quarantined or reopened). Live `resolve()` still requires an active definition, and a repair still cannot be issued until it is. Official nightly runs capability incubation before code evolution so the same tick can restore readiness first.

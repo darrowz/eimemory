@@ -2206,10 +2206,16 @@ def _run_external_collection(
     upstream_block_count = sum(
         1 for item in errors if isinstance(item, dict) and item.get("error") == "fetch blocked"
     )
+    upstream_fetch_error_count = sum(
+        1
+        for item in errors
+        if isinstance(item, dict) and item.get("error") in {"fetch blocked", "fetch failed"}
+    )
     return {
         "ok": error_count == 0,
-        "execution_ok": error_count == upstream_block_count,
+        "execution_ok": error_count == upstream_fetch_error_count,
         "upstream_block_count": upstream_block_count,
+        "upstream_fetch_error_count": upstream_fetch_error_count,
         "source_count": source_count,
         "fetched_item_count": fetched_item_count,
         "candidate_count": runtime_persisted_counts["candidate_count"] + persist_report["candidate_count"],
