@@ -120,7 +120,13 @@ def build_product_completion(
         gaps.append('incident_not_manual_bootstrap_unproven')
     if known_before_detection:
         gaps.append("incident_known_before_system_detection")
-    if prior_user_reported or origin != "system_detector":
+    from eimemory.contracts.code_incident_provenance import (
+        is_controlled_drill,
+        qualification_basis as provenance_qualification_basis,
+        qualifying_origin,
+    )
+    drill = is_controlled_drill(transaction_data)
+    if prior_user_reported or not qualifying_origin(transaction_data):
         gaps.append("incident_not_system_originated")
     if not _explicit_false(provenance_facts.get("known_before_detection")):
         gaps.append("incident_prior_knowledge_unproven")
@@ -155,7 +161,7 @@ def build_product_completion(
         and _explicit_false(provenance_facts.get('manual_bootstrap'))
         and _explicit_false(provenance_facts.get("known_before_detection"))
         and _explicit_false(provenance_facts.get("prior_user_reported"))
-        and origin == "system_detector"
+        and qualifying_origin(transaction_data)
         and not quarantined
         and not _bool(transaction_data.get("nonterminal"))
         and observation_valid
@@ -193,6 +199,8 @@ def build_product_completion(
         },
         "product_l5_complete": product_complete,
         "completion_status": "complete" if product_complete else "incomplete",
+        "qualification_basis": provenance_qualification_basis(transaction_data),
+        "controlled_drill": drill,
         "gaps": list(gaps),
         "ok": product_complete,
         "status": "ready" if product_complete else "incomplete",

@@ -25,6 +25,7 @@ DYNAMIC_CAPABILITY_GAP_TEST_PLAN_ID = "capability.gap-maintenance.v1"
 RECALL_QUALITY_WIRING_TEST_PLAN_ID = "memory.recall-quality-wiring.v1"
 CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID = "capability.evolution-wiring.v1"
 L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID = "l5.control-plane-wiring.v1"
+CONTROLLED_VERIFICATION_TEST_PLAN_ID = "l5.controlled-verification-evolution.v1"
 
 
 @dataclass(frozen=True, slots=True)
@@ -284,6 +285,42 @@ RELEASE_REPORT_FAILURE_TEST_PLAN = ProtectedTestPlan(
     full_suite_required=True,
 )
 
+CONTROLLED_VERIFICATION_TEST_PLAN = ProtectedTestPlan(
+    plan_id=CONTROLLED_VERIFICATION_TEST_PLAN_ID,
+    allowed_files=(
+        "eimemory/governance/l5/l5_product_completion.py",
+        "eimemory/governance/evolution/controlled_verification_evolution.py",
+    ),
+    allowed_path_globs=("eimemory/governance/**", "eimemory/contracts/**"),
+    phases=(
+        (
+            "focused",
+            (
+                "tests/test_l5_product_completion.py",
+                "tests/test_controlled_verification_evolution.py",
+            ),
+        ),
+        (
+            "regression",
+            (
+                "tests/test_code_incident_coverage.py",
+                "tests/test_code_evolution_security.py",
+            ),
+        ),
+        (
+            "full_suite",
+            (
+                "tests/test_l5_product_completion.py",
+                "tests/test_controlled_verification_evolution.py",
+                "tests/test_code_incident_coverage.py",
+                "tests/test_code_evolution_security.py",
+            ),
+        ),
+    ),
+    full_suite_required=True,
+)
+
+
 _PLANS = {
     DYNAMIC_CAPABILITY_GAP_TEST_PLAN_ID: DYNAMIC_CAPABILITY_GAP_TEST_PLAN,
     RELEASE_REPORT_FAILURE_TEST_PLAN_ID: RELEASE_REPORT_FAILURE_TEST_PLAN,
@@ -295,6 +332,7 @@ _PLANS = {
     RECALL_QUALITY_WIRING_TEST_PLAN_ID: RECALL_QUALITY_WIRING_TEST_PLAN,
     CAPABILITY_EVOLUTION_WIRING_TEST_PLAN_ID: CAPABILITY_EVOLUTION_WIRING_TEST_PLAN,
     L5_CONTROL_PLANE_WIRING_TEST_PLAN_ID: L5_CONTROL_PLANE_WIRING_TEST_PLAN,
+    CONTROLLED_VERIFICATION_TEST_PLAN_ID: CONTROLLED_VERIFICATION_TEST_PLAN,
 }
 
 

@@ -1396,7 +1396,9 @@ def _observation_provenance(value: Mapping[str, Any]) -> dict[str, Any] | None:
     from eimemory.contracts.code_incident_provenance import qualification_provenance
     value = qualification_provenance(value)
     origin = value.get("origin")
-    if not isinstance(origin, str) or origin not in {"system_detector", "user_reported", "manual_bootstrap"}:
+    if not isinstance(origin, str) or origin not in {
+        "system_detector", "user_reported", "manual_bootstrap", "controlled_drill",
+    }:
         return None
     result: dict[str, Any] = {"origin": origin}
     for field in ("known_before_detection", "prior_user_reported", "manual_bootstrap"):
@@ -1501,7 +1503,8 @@ def _l5_observation_semantics(
             })
         elif effective_provenance['known_before_detection'] is None:
             expected_provenance_gaps.add('incident_prior_knowledge_unproven')
-        if effective_provenance["prior_user_reported"] or effective_provenance["origin"] != "system_detector":
+        from eimemory.contracts.code_incident_provenance import qualifying_origin
+        if effective_provenance["prior_user_reported"] or not qualifying_origin(effective_provenance):
             expected_provenance_gaps.add("incident_not_system_originated")
         if effective_provenance["prior_user_reported"]:
             expected_provenance_gaps.add("incident_not_user_reported_unproven")

@@ -340,3 +340,75 @@ def test_report_scope_owns_transactions_and_release_while_provider_keeps_selecto
     assert report["product_l5_complete"] is False
     assert report["status"] == "incomplete"
     assert "current_lineage_incompatible" in report["gaps"]
+
+
+def test_product_completion_accepts_verified_controlled_drill() -> None:
+    report = build_product_completion(
+        _assessment(),
+        provider={"ready": True, "catalog_ready": True, "advertisement_fresh": True},
+        transaction={
+            "transaction_id": "tx-controlled-drill",
+            "terminal_receipt_digest": "d" * 64,
+            "qualifying_terminal_outcome": "succeeded_sedimented",
+            "origin": "controlled_drill",
+            "detector": "eimemory.controlled_verification_evolution.v1",
+            "known_before_detection": False,
+            "prior_user_reported": False,
+            "manual_bootstrap": False,
+            "observation_valid": True,
+            "quarantined": False,
+            "evidence_verified": True,
+        },
+        current_lineage={"ok": True, "compatible": True},
+    )
+    assert report["product_l5_complete"] is True
+    assert report["qualification_basis"] == "controlled_drill"
+    assert report["controlled_drill"] is True
+    assert "incident_not_system_originated" not in report["gaps"]
+    assert "incident_not_manual_bootstrap_unproven" not in report["gaps"]
+    assert "incident_prior_knowledge_unproven" not in report["gaps"]
+    assert "incident_not_user_reported_unproven" not in report["gaps"]
+
+
+def test_product_completion_rejects_drill_without_terminal_evidence() -> None:
+    report = build_product_completion(
+        _assessment(),
+        provider={"ready": True, "catalog_ready": True, "advertisement_fresh": True},
+        transaction={
+            "origin": "controlled_drill",
+            "detector": "eimemory.controlled_verification_evolution.v1",
+            "known_before_detection": False,
+            "prior_user_reported": False,
+            "manual_bootstrap": False,
+        },
+        current_lineage={"ok": True, "compatible": True},
+    )
+    assert report["product_l5_complete"] is False
+    assert report["qualification_basis"] == "controlled_drill"
+    assert "terminal_receipt_unbound" in report["gaps"]
+    assert "transaction_evidence_unverified" in report["gaps"]
+    assert "observation_not_valid" in report["gaps"]
+
+
+def test_product_completion_rejects_renamed_drill_detector() -> None:
+    report = build_product_completion(
+        _assessment(),
+        provider={"ready": True, "catalog_ready": True, "advertisement_fresh": True},
+        transaction={
+            "transaction_id": "tx-renamed-drill",
+            "terminal_receipt_digest": "e" * 64,
+            "qualifying_terminal_outcome": "succeeded_sedimented",
+            "origin": "controlled_drill",
+            "detector": "eimemory.not-a-verified-drill.v1",
+            "known_before_detection": False,
+            "prior_user_reported": False,
+            "manual_bootstrap": False,
+            "observation_valid": True,
+            "quarantined": False,
+            "evidence_verified": True,
+        },
+        current_lineage={"ok": True, "compatible": True},
+    )
+    assert report["product_l5_complete"] is False
+    assert report["qualification_basis"] is None
+    assert "incident_not_system_originated" in report["gaps"]

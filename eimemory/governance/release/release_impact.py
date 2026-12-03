@@ -262,6 +262,7 @@ DOMAIN_PATHS: dict[str, tuple[str, ...]] = {
         "eimemory/governance/evolution/code_evolution_test_plans.py",
         "eimemory/governance/code_evolution_transaction.py",
         "eimemory/governance/evolution/code_evolution_transaction.py",
+        "eimemory/governance/evolution/controlled_verification_evolution.py",
         "eimemory/governance/code_patch_command_policy.py",
         "eimemory/governance/evolution/code_patch_command_policy.py",
         "eimemory/governance/deployment_receipt.py",

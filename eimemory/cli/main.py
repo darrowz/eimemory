@@ -819,6 +819,20 @@ def _build_parser() -> argparse.ArgumentParser:
     learn_code_evolution_policy_validate.add_argument("--path", default="")
     learn_code_evolution_policy_validate.add_argument("--incident-digest", default=None)
     learn_code_evolution_policy_validate.add_argument("--json", action="store_true", default=True)
+    learn_code_evolution_controlled_drill = learn_sub.add_parser("code-evolution-controlled-drill")
+    learn_code_evolution_controlled_drill.add_argument("--profile", default="l5.default")
+    learn_code_evolution_controlled_drill.add_argument("--repo-root", default="")
+    learn_code_evolution_controlled_drill.add_argument("--scope-tenant", default="")
+    learn_code_evolution_controlled_drill.add_argument("--scope-agent", default="")
+    learn_code_evolution_controlled_drill.add_argument("--scope-workspace", default="")
+    learn_code_evolution_controlled_drill.add_argument("--scope-user", default="")
+    learn_code_evolution_controlled_drill.add_argument(
+        "--apply",
+        action="store_true",
+        default=False,
+        help="Execute the bounded transaction. Default is a grant-checked dry run.",
+    )
+    learn_code_evolution_controlled_drill.add_argument("--json", action="store_true", default=True)
     learn_capability_acceptance = learn_sub.add_parser("capability-acceptance")
     learn_capability_acceptance.add_argument("--profile", default="")
     learn_capability_acceptance.add_argument("--capability-scope", default="global")
@@ -2439,6 +2453,19 @@ def _cmd_learn(parsed: object, runtime: Any, scope: dict[str, Any]) -> Any:
         return _code_policy_operator(parsed)
     if parsed.learn_command == "code-evolution-policy-validate":
         return _code_policy_operator(parsed)
+    if parsed.learn_command == "code-evolution-controlled-drill":
+        from eimemory.governance.evolution.controlled_verification_evolution import (
+            run_controlled_verification_evolution,
+        )
+        report = run_controlled_verification_evolution(
+            runtime,
+            scope=_cli_scope(parsed, defaults=scope),
+            profile_key=_cli_profile_key(parsed.profile),
+            repo_root=str(parsed.repo_root or ""),
+            apply=bool(parsed.apply),
+        )
+        print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+        return 0 if report.get("ok") else 1
     if parsed.learn_command in {"capability-acceptance", "capability-replay"}:
         from eimemory.cli.capability_selection import run_selected_capability
 
@@ -2572,7 +2599,7 @@ def _cmd_learn(parsed: object, runtime: Any, scope: dict[str, Any]) -> Any:
         )
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return 0 if report.get("ok") else 1
-    print(json.dumps({"usage": "eimemory learn watch|think|cycle|autonomy|evaluator-harness|loops|goals|candidates|ledger|replay-dataset|goal-graph|world-model|roadmap|l5|l5-assess|l5-readiness|l5-v3|l5-v3-shadow|l5-v3-reconcile|capability-v3-backfill|capability-v3-backfill-status|capability-v3-dual-write|capability-profile-bootstrap|capability-profile-bootstrap-code-implementation|capability-seed-manifest|capability-evolution-plan|capability-evolution-evidence|capability-evolution|code-evolution-status|code-evolution-auto-authorization-revoke|code-evolution-policy-issue|code-evolution-policy-validate|closure-rehearsal|live-acceptance|release-closure|release-closure-reconcile|deployment-receipt|capability-acceptance|capability-replay|safety-replay|skills|skill-call|metrics|compact|report|dashboard|promote"}))
+    print(json.dumps({"usage": "eimemory learn watch|think|cycle|autonomy|evaluator-harness|loops|goals|candidates|ledger|replay-dataset|goal-graph|world-model|roadmap|l5|l5-assess|l5-readiness|l5-v3|l5-v3-shadow|l5-v3-reconcile|capability-v3-backfill|capability-v3-backfill-status|capability-v3-dual-write|capability-profile-bootstrap|capability-profile-bootstrap-code-implementation|capability-seed-manifest|capability-evolution-plan|capability-evolution-evidence|capability-evolution|code-evolution-status|code-evolution-auto-authorization-revoke|code-evolution-policy-issue|code-evolution-policy-validate|code-evolution-controlled-drill|closure-rehearsal|live-acceptance|release-closure|release-closure-reconcile|deployment-receipt|capability-acceptance|capability-replay|safety-replay|skills|skill-call|metrics|compact|report|dashboard|promote"}))
     return 0
 
 

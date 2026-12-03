@@ -1,3 +1,11 @@
+## [1.15.101]
+
+- Official L5 product completion now accepts an explicitly tagged, auditable `controlled_drill` provenance alongside organic `system_detector` incidents. A verified drill may record the three negative provenance facts, stays labeled `qualification_basis=controlled_drill`, and is never rewritten as an organic incident.
+- A current-release-bound controlled verification transaction can satisfy the official ledger evidence bar after real focused, regression, and bounded full-suite verification, policy consumption, official observation, and a real terminal receipt, without inventing commit/push/deploy events or empty receipts. Organic repairs still require the full commit/push/deploy chain.
+- Official CLI: `eimemory learn code-evolution-controlled-drill --profile l5.default --json [--apply]`. Default is a grant-checked dry run. `--apply` runs the bounded transaction under the installed standing grant.
+- Official Hermes and Codex plugin manifests now match package version 1.15.101, so the official installer version check can pass.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.101.md`.
+
 ## [1.15.100]
 
 - Official nightly now treats `external_collection` as optional external intake. `fetch blocked` and `fetch failed` remain recorded honestly in the step report and diagnostics, but they no longer mark the whole nightly failed or force exit code 1 when they are the only collection issues.

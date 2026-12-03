@@ -285,6 +285,45 @@ def reconcile_sedimentation(external: Mapping[str, Any]) -> ReconciliationDecisi
     return _decision("quarantine", "sedimentation_state_unknown", quarantine=True, evidence=value)
 
 
+def _bounded_verification_health_edge_allowed(
+    transaction: Mapping[str, Any],
+    updates: Mapping[str, Any] | None,
+) -> bool:
+    """Allow POLICY_AUTHORIZED->HEALTHY only for a current-release-bound drill.
+
+    This edge never authorizes an organic incident to skip commit, push, or
+    deploy. The candidate must already be the live deployed commit.
+    """
+
+    from eimemory.contracts.code_incident_provenance import is_controlled_drill
+
+    payload = transaction.get("payload") if isinstance(transaction.get("payload"), Mapping) else {}
+    merged = {**dict(transaction), **dict(updates or {})}
+    if isinstance(payload, Mapping):
+        for key in ("bounded_verification", "qualification_basis", "current_release_bound"):
+            if key not in merged and key in payload:
+                merged[key] = payload[key]
+            nested = payload.get("payload")
+            if isinstance(nested, Mapping) and key not in merged and key in nested:
+                merged[key] = nested[key]
+    if updates:
+        for key in ("bounded_verification", "qualification_basis", "current_release_bound"):
+            if key in updates:
+                merged[key] = updates[key]
+    base = str(merged.get("base_commit") or transaction.get("base_commit") or "")
+    candidate = str(merged.get("candidate_commit") or transaction.get("candidate_commit") or "")
+    deployed = str(merged.get("deployed_commit") or transaction.get("deployed_commit") or "")
+    return (
+        is_controlled_drill(transaction)
+        and merged.get("bounded_verification") is True
+        and merged.get("current_release_bound") is True
+        and merged.get("qualification_basis") == "controlled_drill"
+        and len(base) == 40
+        and all(char in "0123456789abcdef" for char in base)
+        and base == candidate == deployed
+    )
+
+
 def qualification_report(
     transaction: Mapping[str, Any] | None,
     *,
@@ -305,8 +344,12 @@ def qualification_report(
     receipt = terminal_receipt if isinstance(terminal_receipt, Mapping) else {}
     lineage = current_lineage if isinstance(current_lineage, Mapping) else {}
     outcome = str(receipt.get("outcome") or tx.get("qualifying_terminal_outcome") or tx.get("outcome") or "")
+    from eimemory.contracts.code_incident_provenance import (
+        qualification_basis as provenance_qualification_basis,
+        qualifying_origin,
+    )
     checks = {
-        "system_origin": str(tx.get("origin") or "") == "system_detector",
+        "system_origin": qualifying_origin(tx),
         "unknown_before_detection": facts.get("known_before_detection") is False,
         "not_prior_user_reported": facts.get("prior_user_reported") is False,
         "not_manual_bootstrap": facts.get("manual_bootstrap") is False,
@@ -327,6 +370,7 @@ def qualification_report(
         "checks": checks,
         "reason": reasons[0] if reasons else "qualifying_production_transaction",
         "reasons": reasons,
+        "qualification_basis": provenance_qualification_basis(tx),
         **({'qualification_domain':provenance['qualification_domain']} if 'managed_incident_proof' in tx else {}),
     }
 
@@ -396,7 +440,7 @@ class CodeEvolutionTransactionManager:
         if any(proposal.get(field) is not None and type(proposal.get(field)) is not bool for field in provenance_fields[1:]):
             raise CodeEvolutionTransactionError("code evolution provenance booleans invalid")
         origin = str(proposal.get("origin") or "").strip()
-        if origin not in {"system_detector", "manual_bootstrap", "user_reported"}:
+        if origin not in {"system_detector", "manual_bootstrap", "user_reported", "controlled_drill"}:
             raise CodeEvolutionTransactionError("code evolution origin invalid")
         incident = proposal.get("incident") if isinstance(proposal.get("incident"), Mapping) else {}
         repository = proposal.get("repository") if isinstance(proposal.get("repository"), Mapping) else {}
@@ -767,7 +811,12 @@ class CodeEvolutionTransactionManager:
             raise CodeEvolutionTransactionError("transaction not found")
         source = expected_state or str(current["current_state"])
         version = int(current["state_version"] if expected_state_version is None else expected_state_version)
-        if target_state not in TRANSITIONS.get(source, frozenset()):
+        if source == "POLICY_AUTHORIZED" and target_state == "HEALTHY":
+            if not _bounded_verification_health_edge_allowed(current, updates):
+                raise InvalidCodeEvolutionTransition(
+                    "POLICY_AUTHORIZED->HEALTHY requires controlled_drill bounded verification"
+                )
+        elif target_state not in TRANSITIONS.get(source, frozenset()):
             raise InvalidCodeEvolutionTransition(f"{source}->{target_state} is not allowed")
         return self.store.cas_transition(
             transaction_id,

@@ -1213,6 +1213,31 @@ def _select_code_evolution_rows(
     return None, None
 
 
+def _controlled_drill_bounded_verification(
+    transaction_row: Mapping[str, Any],
+    terminal_receipt: Mapping[str, Any],
+) -> bool:
+    """True when a verified drill is bound to the already-deployed current release."""
+
+    from eimemory.contracts.code_incident_provenance import is_controlled_drill
+
+    payload = terminal_receipt.get("payload") if isinstance(terminal_receipt.get("payload"), Mapping) else {}
+    base = str(transaction_row.get("base_commit") or "").strip().lower()
+    candidate = str(transaction_row.get("candidate_commit") or "").strip().lower()
+    deployed = str(transaction_row.get("deployed_commit") or "").strip().lower()
+    return (
+        is_controlled_drill(transaction_row)
+        and payload.get("qualification_basis") == "controlled_drill"
+        and payload.get("bounded_verification") is True
+        and payload.get("current_release_bound") is True
+        and len(base) == 40
+        and all(char in "0123456789abcdef" for char in base)
+        and base == candidate == deployed
+        and str(terminal_receipt.get("base_commit") or "").strip().lower() == base
+        and str(terminal_receipt.get("candidate_commit") or "").strip().lower() == candidate
+    )
+
+
 def _qualifying_ledger_evidence_error(
     ledger: Any,
     *,
@@ -1378,11 +1403,27 @@ def _qualifying_ledger_evidence_error(
         "HEALTHY",
         "OBSERVING",
     }
+    bounded_drill = _controlled_drill_bounded_verification(transaction_row, terminal_receipt)
+    if bounded_drill:
+        # A current-release-bound drill verifies the already-deployed commit.
+        # It must still run official verification, policy consumption, and
+        # observation, but it must not invent commit/push/deploy events.
+        required_states = required_states - {
+            "COMMIT_INTENT",
+            "COMMITTED",
+            "PUSH_INTENT",
+            "PUSHED",
+            "DEPLOY_INTENT",
+            "DEPLOYED_VERIFIED",
+        }
     if not required_states.issubset(reached):
         return "terminal_state_event_chain_incomplete"
     if outcome == "rolled_back_healthy" and not {"ROLLBACK_INTENT", "ROLLED_BACK_HEALTHY"}.issubset(reached):
         return "terminal_rollback_event_chain_incomplete"
-    if receipt_payload.get("candidate_pushed_and_deployed") is not True:
+    if bounded_drill:
+        if receipt_payload.get("candidate_pushed_and_deployed") is True:
+            return "terminal_drill_must_not_claim_new_deployment"
+    elif receipt_payload.get("candidate_pushed_and_deployed") is not True:
         return "terminal_candidate_deployment_unproven"
     if receipt_payload.get("observation_valid") is not True:
         return "terminal_observation_unproven"
