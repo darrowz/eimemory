@@ -288,8 +288,7 @@ RELEASE_REPORT_FAILURE_TEST_PLAN = ProtectedTestPlan(
 CONTROLLED_VERIFICATION_TEST_PLAN = ProtectedTestPlan(
     plan_id=CONTROLLED_VERIFICATION_TEST_PLAN_ID,
     allowed_files=(
-        "eimemory/governance/l5/l5_product_completion.py",
-        "eimemory/governance/evolution/controlled_verification_evolution.py",
+        "eimemory/governance/l5/l5_reader.py",
     ),
     allowed_path_globs=("eimemory/governance/**", "eimemory/contracts/**"),
     phases=(

@@ -207,3 +207,26 @@ def test_current_release_bound_drill_helper_requires_tags() -> None:
         "detector": CONTROLLED_DRILL_DETECTOR,
         "payload": {"bounded_verification": True, "current_release_bound": True},
     }) is True
+
+
+
+def test_controlled_verification_plan_files_are_not_deny_self() -> None:
+    from eimemory.governance.evolution.code_evolution_path_policy import (
+        DEFAULT_DENIED_PATH_GLOBS,
+        path_allowed_for_evolution,
+    )
+    from eimemory.governance.evolution.code_evolution_test_plans import (
+        CONTROLLED_VERIFICATION_TEST_PLAN,
+    )
+
+    plan = CONTROLLED_VERIFICATION_TEST_PLAN
+    assert plan.allowed_files == ("eimemory/governance/l5/l5_reader.py",)
+    for path in plan.allowed_files:
+        ok, reason = path_allowed_for_evolution(
+            path,
+            allowed_path_globs=plan.allowed_path_globs,
+            denied_path_globs=DEFAULT_DENIED_PATH_GLOBS,
+            exact_allow_files=(),
+        )
+        assert ok is True, f"{path} blocked: {reason}"
+        assert plan.allows_path(path) is True

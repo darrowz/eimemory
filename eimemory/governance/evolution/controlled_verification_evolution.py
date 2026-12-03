@@ -336,7 +336,10 @@ def run_controlled_verification_evolution(
         plan["reason"] = "apply_required"
         return plan
 
-    identity_path = "eimemory/governance/l5/l5_product_completion.py"
+    # Identity-only patch of a path inside the official allow radius. The L5
+    # product-completion module is deny-self and cannot be registered as an
+    # allowed_files pin even for a no-op current-release verification.
+    identity_path = "eimemory/governance/l5/l5_reader.py"
     identity_file = root / identity_path
     if not identity_file.is_file():
         return _fail("identity_patch_source_missing")
@@ -359,7 +362,7 @@ def run_controlled_verification_evolution(
         incident_class=INCIDENT_CLASS,
         detector_id=CONTROLLED_DRILL_DETECTOR,
         test_plan_id=CONTROLLED_VERIFICATION_TEST_PLAN_ID,
-        allowed_files=(identity_path, "eimemory/governance/evolution/controlled_verification_evolution.py"),
+        allowed_files=(identity_path,),
         effects_mode="all-disabled",
         profile_key=profile,
         max_transactions=1,
