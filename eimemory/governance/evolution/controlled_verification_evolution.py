@@ -89,6 +89,71 @@ def _private_dir(path: Path) -> None:
         raise ValueError("controlled_verification_state_not_private")
 
 
+def official_current_release_deployment_digest(
+    runtime: Any,
+    scope: ScopeRef | Mapping[str, Any],
+    *,
+    expected_commit: str,
+) -> dict[str, Any]:
+    """Digest the official current-release deployment receipt; never invent one.
+
+    inspect_immutable_deployment only fills deployment_receipt_digest when a
+    promotion request is bound to a transaction_id. A current-release-bound
+    drill did not create that deploy, so it must reuse the official receipt
+    already bound to the live commit.
+    """
+
+    from eimemory.governance.release.deployment_receipt import _deployment_receipt_response
+    from eimemory.governance.release.evidence_contract import (
+        current_release_identity,
+        deployment_receipt_for_scope,
+    )
+
+    scope_ref = _scope_ref(scope)
+    commit = str(expected_commit or "").strip().lower()
+    release = current_release_identity(runtime, scope_ref)
+    receipt_id = str(getattr(release, "receipt_id", "") or "")
+    if release is None or str(getattr(release, "commit", "") or "").strip().lower() != commit or not receipt_id:
+        return {"ok": False, "reason": "current_release_receipt_unverified", "digest": "", "receipt_id": receipt_id}
+    record = deployment_receipt_for_scope(runtime, receipt_id, scope_ref)
+    if record is None:
+        return {"ok": False, "reason": "current_release_receipt_record_missing", "digest": "", "receipt_id": receipt_id}
+    response = _deployment_receipt_response(record)
+    if str(response.get("commit") or "").strip().lower() != commit:
+        return {"ok": False, "reason": "current_release_receipt_commit_mismatch", "digest": "", "receipt_id": receipt_id}
+    digest = digest_json(response)
+    if len(digest) != 64 or any(char not in "0123456789abcdef" for char in digest):
+        return {"ok": False, "reason": "current_release_receipt_digest_invalid", "digest": "", "receipt_id": receipt_id}
+    return {
+        "ok": True,
+        "reason": "",
+        "digest": digest,
+        "receipt_id": receipt_id,
+        "version": str(getattr(release, "version", "") or response.get("version") or ""),
+    }
+
+
+def is_current_release_bound_drill(value: Mapping[str, Any] | None) -> bool:
+    """True when a ledger payload is an explicit current-release-bound drill."""
+
+    from eimemory.contracts.code_incident_provenance import is_controlled_drill
+
+    if not is_controlled_drill(value):
+        return False
+    layers = [value]
+    payload = value.get("payload") if isinstance(value, Mapping) else None
+    if isinstance(payload, Mapping):
+        layers.append(payload)
+        nested = payload.get("payload")
+        if isinstance(nested, Mapping):
+            layers.append(nested)
+    return any(
+        layer.get("bounded_verification") is True and layer.get("current_release_bound") is True
+        for layer in layers
+        if isinstance(layer, Mapping)
+    )
+
+
 def run_controlled_verification_evolution(
     runtime: Any,
     *,
@@ -186,9 +251,15 @@ def run_controlled_verification_evolution(
         return _fail(reason)
     if deployment.get("ok") is not True:
         return _fail("current_deployment_not_healthy", deployment=deployment)
-    deployment_digest = str(deployment.get("deployment_receipt_digest") or "")
-    if len(deployment_digest) != 64 or any(char not in "0123456789abcdef" for char in deployment_digest):
-        return _fail("current_deployment_receipt_digest_invalid")
+    official_receipt = official_current_release_deployment_digest(
+        runtime, scope_ref, expected_commit=base_commit
+    )
+    deployment_digest = str(official_receipt.get("digest") or "")
+    if official_receipt.get("ok") is not True or len(deployment_digest) != 64:
+        return _fail(
+            str(official_receipt.get("reason") or "current_deployment_receipt_digest_invalid"),
+            receipt_id=official_receipt.get("receipt_id") or "",
+        )
     try:
         provider = resolve_code_implementation_provider(
             runtime,
@@ -254,6 +325,8 @@ def run_controlled_verification_evolution(
         "bounded_verification": True,
         "current_release_bound": True,
         "organic_incident": False,
+        "deployment_receipt_id": official_receipt.get("receipt_id") or "",
+        "deployment_receipt_digest": deployment_digest,
     }
     from eimemory.governance.evolution.code_automation_policy_owner import report_digest
 
@@ -624,6 +697,7 @@ def run_controlled_verification_evolution(
         "candidate_commit": base_commit,
         "deployed_commit": base_commit,
         "deployment_receipt_digest": receipt_payload["deployment_receipt_digest"],
+        "deployment_receipt_id": official_receipt.get("receipt_id") or "",
         "test_plan_id": CONTROLLED_VERIFICATION_TEST_PLAN_ID,
         "outcome": "succeeded_sedimented",
     }
@@ -632,5 +706,7 @@ def run_controlled_verification_evolution(
 __all__ = [
     "INCIDENT_CLASS",
     "OWNER_ID",
+    "is_current_release_bound_drill",
+    "official_current_release_deployment_digest",
     "run_controlled_verification_evolution",
 ]

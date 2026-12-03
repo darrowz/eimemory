@@ -166,3 +166,44 @@ def test_dry_run_fails_closed_without_standing_grant(tmp_path) -> None:
         "git_identity_unavailable:CalledProcessError",
         "git_identity_unavailable:FileNotFoundError",
     }
+
+
+def test_official_current_release_digest_fails_closed_without_receipt(tmp_path) -> None:
+    from eimemory.api.runtime import Runtime
+    from eimemory.governance.evolution.controlled_verification_evolution import (
+        official_current_release_deployment_digest,
+    )
+
+    runtime = Runtime.create(root=tmp_path)
+    report = official_current_release_deployment_digest(
+        runtime,
+        {"tenant_id": "default", "agent_id": "a", "workspace_id": "w", "user_id": "u"},
+        expected_commit="a" * 40,
+    )
+    assert report["ok"] is False
+    assert report["digest"] == ""
+    assert report["reason"]
+
+
+def test_current_release_bound_drill_helper_requires_tags() -> None:
+    from eimemory.governance.evolution.controlled_verification_evolution import (
+        is_current_release_bound_drill,
+    )
+
+    assert is_current_release_bound_drill({
+        "origin": CONTROLLED_DRILL_ORIGIN,
+        "detector": CONTROLLED_DRILL_DETECTOR,
+        "bounded_verification": True,
+        "current_release_bound": True,
+    }) is True
+    assert is_current_release_bound_drill({
+        "origin": "system_detector",
+        "detector": CONTROLLED_DRILL_DETECTOR,
+        "bounded_verification": True,
+        "current_release_bound": True,
+    }) is False
+    assert is_current_release_bound_drill({
+        "origin": CONTROLLED_DRILL_ORIGIN,
+        "detector": CONTROLLED_DRILL_DETECTOR,
+        "payload": {"bounded_verification": True, "current_release_bound": True},
+    }) is True

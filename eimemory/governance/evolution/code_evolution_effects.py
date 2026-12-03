@@ -1340,6 +1340,11 @@ def sample_code_evolution_observation(
             probe=True,
             snapshot=authority,
         )
+        from eimemory.governance.evolution.controlled_verification_evolution import (
+            is_current_release_bound_drill,
+            official_current_release_deployment_digest,
+        )
+        bound_drill = is_current_release_bound_drill(transaction)
         deployment = inspect_immutable_deployment(
             runtime,
             scope=scope,
@@ -1347,7 +1352,9 @@ def sample_code_evolution_observation(
             current_link=default_deployment_current_link(),
             health_url=default_deployment_health_url(),
             expected_commit=expected_commit,
-            transaction_id=str(transaction.get("transaction_id") or ""),
+            # A current-release-bound drill reuses the official live receipt
+            # rather than inventing a promotion request for this transaction.
+            transaction_id="" if bound_drill else str(transaction.get("transaction_id") or ""),
         )
     except Exception as exc:
         return {"ok": False, "reason": f"observation_authority_unavailable:{type(exc).__name__}"}
@@ -1360,7 +1367,18 @@ def sample_code_evolution_observation(
     provider_error = _live_provider_authority_error(runtime, transaction, provider)
     provider_ok = not provider_error
     receipt_digest = str(deployment.get("deployment_receipt_digest") or "")
-    health_ok = release.commit == expected_commit and semantic_correct and provider_ok and deployment.get("ok") is True
+    if bound_drill:
+        official_receipt = official_current_release_deployment_digest(
+            runtime, scope, expected_commit=expected_commit
+        )
+        receipt_digest = str(official_receipt.get("digest") or "") if official_receipt.get("ok") is True else ""
+    health_ok = (
+        release.commit == expected_commit
+        and semantic_correct
+        and provider_ok
+        and deployment.get("ok") is True
+        and (not bound_drill or (len(receipt_digest) == 64 and all(char in "0123456789abcdef" for char in receipt_digest)))
+    )
     try:
         from eimemory.governance.evolution.code_evolution_observation import native_observation_clock
         clock = native_observation_clock()

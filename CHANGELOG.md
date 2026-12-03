@@ -1,3 +1,9 @@
+## [1.15.103]
+
+- Official current-release-bound drills now reuse the official live deployment receipt digest for the already-deployed commit. `inspect_immutable_deployment` only fills that digest when a promotion request is bound to a transaction; a drill that does not deploy a new SHA must not invent one.
+- Official Hermes and Codex plugin manifests now match package version 1.15.103, so the official installer version check can pass.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.103.md`.
+
 ## [1.15.102]
 
 - Official `code-evolution-controlled-drill` now inspects the live immutable deployment with the official current-link and health-url defaults, instead of omitting those required arguments.
