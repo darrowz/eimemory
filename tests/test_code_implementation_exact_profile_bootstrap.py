@@ -19,7 +19,8 @@ from eimemory.capabilities.profile_bootstrap import (
     code_implementation_exact_profile,
     default_l5_profile,
 )
-from eimemory.capabilities.profiles import CapabilityProfiles
+from eimemory.capabilities.profiles import CapabilityProfileError, CapabilityProfiles
+from eimemory.governance.evolution.code_automation_policy_owner import _verify_profile
 from eimemory.governance.evolution.code_evolution_provider_authority import _profile
 from eimemory.models.records import ScopeRef
 
@@ -184,3 +185,75 @@ def test_exact_bootstrap_leaves_l5_default_untouched_and_satisfies_provider_cont
     )
     assert replay["entity_digest"] == exact_receipt["entity_digest"]
     assert replay.get("idempotent") is True
+
+
+def test_exact_profile_identity_survives_temporary_definition_inactivity(runtime):
+    """Official 1.15.98 learn-watch/code_evolution failed while the exact
+    profile was correctly selected: resolve required an active definition.
+    Grant and provider-authority identity must still admit the profile digest.
+    """
+
+    runtime.ensure_code_implementation_exact_profile(scope=SCOPE, capability_scope=CAPABILITY_SCOPE)
+    profiles = CapabilityProfiles(runtime.store)
+    exact = profiles.resolve(
+        CODE_IMPLEMENTATION_EXACT_PROFILE_KEY,
+        runtime_scope=SCOPE,
+        capability_scope=CAPABILITY_SCOPE,
+    )
+    digest = exact["profile"]["profile_digest"]
+    assert _profile(runtime, asdict(SCOPE), CODE_IMPLEMENTATION_EXACT_PROFILE_KEY) == digest
+
+    current = next(
+        row
+        for row in runtime.capabilities.list_definitions(
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+            status="active",
+            limit=20,
+        )
+        if row["entity_id"] == CODE_IMPLEMENTATION_CAPABILITY_ID
+    )
+    runtime.capabilities.transition_status(
+        entity_type="definition",
+        entity_id=current["entity_id"],
+        entity_digest=current["entity_digest"],
+        target_status="quarantined",
+        runtime_scope=SCOPE,
+        capability_scope=CAPABILITY_SCOPE,
+        expected_state_version=int(current["state_version"]),
+        expected_state_digest=current["state_digest"],
+        effective_at="2026-12-03T00:00:00+00:00",
+        reason="post_activation_acceptance_failed",
+        provenance={"source": "test.standing_grant_profile_identity"},
+        request_key=f"test-quarantine:{current['entity_id']}:{current['state_digest']}",
+    )
+
+    with pytest.raises(CapabilityProfileError, match="no active capability definition"):
+        profiles.resolve(
+            CODE_IMPLEMENTATION_EXACT_PROFILE_KEY,
+            runtime_scope=SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+        )
+
+    identity = profiles.active_identity(
+        CODE_IMPLEMENTATION_EXACT_PROFILE_KEY,
+        runtime_scope=SCOPE,
+        capability_scope=CAPABILITY_SCOPE,
+    )
+    assert identity["profile_digest"] == digest
+    assert list(identity["requirements"]) == [CODE_IMPLEMENTATION_CAPABILITY_ID]
+    assert "selector" not in identity["requirements"][CODE_IMPLEMENTATION_CAPABILITY_ID]
+    assert _profile(runtime, asdict(SCOPE), CODE_IMPLEMENTATION_EXACT_PROFILE_KEY) == digest
+    _verify_profile(
+        runtime,
+        SCOPE,
+        {
+            "profile_key": CODE_IMPLEMENTATION_EXACT_PROFILE_KEY,
+            "profile_digest": digest,
+        },
+    )
+    runtime.ensure_default_l5_profile(scope=SCOPE, capability_scope=CAPABILITY_SCOPE)
+    # The generic selector is unchanged and still not an exact provider profile.
+    with pytest.raises(ValueError, match="code_provider_profile_requires_exact_code_implementation"):
+        _profile(runtime, asdict(SCOPE), DEFAULT_L5_PROFILE_KEY)
+

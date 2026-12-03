@@ -408,6 +408,55 @@ class CapabilityProfiles:
         )
         return MutationReceipt.from_stored(result)
 
+    def active_identity(
+        self,
+        profile_key: str,
+        *,
+        runtime_scope: ScopeRef | Mapping[str, Any],
+        capability_scope: str,
+        at_time: str = "",
+    ) -> dict[str, Any]:
+        """Return the active profile record and its stored requirements.
+
+        This is identity admission for a standing grant or provider-authority
+        snapshot: the profile itself must be active in this exact scope.  It
+        does not resolve live capability definitions, revisions, or bindings.
+        A temporarily non-active exact requirement therefore does not hide a
+        still-valid profile digest.  Live readiness remains ``resolve()``.
+        """
+
+        try:
+            normalized_key = normalize_opaque_id(profile_key, field="profile_key")
+        except CapabilityContractError as exc:
+            raise CapabilityProfileError(str(exc)) from exc
+        scope = exact_runtime_scope(runtime_scope)
+        logical_scope = _logical_scope(capability_scope)
+        normalized_at_time = _normalized_at_time(at_time)
+
+        def reader(repository):
+            return _load_active_profile(
+                repository,
+                normalized_key=normalized_key,
+                scope=scope,
+                logical_scope=logical_scope,
+                normalized_at_time=normalized_at_time,
+            )
+
+        profile_entity, profile = self._store.read_capabilities(reader)
+        return {
+            "profile_id": profile.profile_id,
+            "profile_key": profile.profile_key,
+            "profile_revision": profile.revision,
+            "profile_digest": profile_entity.entity_digest,
+            "status": profile_entity.status,
+            "state_version": profile_entity.state_version,
+            "state_digest": profile_entity.state_digest,
+            "effective_at": profile_entity.effective_at,
+            "capability_scope": logical_scope,
+            "at_time": normalized_at_time,
+            "requirements": dict(profile.requirements),
+        }
+
     def resolve(
         self,
         profile_key: str,
@@ -439,37 +488,13 @@ class CapabilityProfiles:
         historical = bool(normalized_at_time)
 
         def reader(repository):
-            profiles = repository.list_profile_revisions(
-                profile_key=normalized_key,
+            profile_entity, profile = _load_active_profile(
+                repository,
+                normalized_key=normalized_key,
                 scope=scope,
-                capability_scope=logical_scope,
-                # An explicit historical read means active *at that time*,
-                # not "return an arbitrary descriptor even if it had already
-                # been retired".  The storage query evaluates lifecycle state
-                # as-of ``at_time``, so this still correctly returns a
-                # revision that was later retired.
-                status="active",
-                at_time=normalized_at_time,
-                limit=1,
+                logical_scope=logical_scope,
+                normalized_at_time=normalized_at_time,
             )
-            if not profiles:
-                status_label = "effective historical" if historical else "active"
-                raise CapabilityProfileError(
-                    f"{status_label} profile {normalized_key!r} is not available in this exact scope"
-                )
-            profile_entity = profiles[0]
-            profile = _contract_from_entity(
-                profile_entity,
-                CapabilityProfile,
-                digest_field="profile_digest",
-            )
-            if profile.profile_id != profile_entity.entity_id:
-                raise CapabilityProfileError("stored profile identity does not match its descriptor")
-            if profile.profile_key != normalized_key:
-                raise CapabilityProfileError("stored profile key does not match its lineage index")
-            if profile.scope != logical_scope:
-                raise CapabilityProfileError("stored profile capability scope does not match this request")
-
             requirements = dict(profile.requirements)
             exact_ids = sorted(
                 str(rule_id)
@@ -690,6 +715,51 @@ class CapabilityProfiles:
         return result
 
 
+
+def _load_active_profile(
+    repository: Any,
+    *,
+    normalized_key: str,
+    scope: ScopeRef,
+    logical_scope: str,
+    normalized_at_time: str,
+) -> tuple[Any, CapabilityProfile]:
+    """Load the active profile revision in this exact scope and check identity."""
+
+    historical = bool(normalized_at_time)
+    profiles = repository.list_profile_revisions(
+        profile_key=normalized_key,
+        scope=scope,
+        capability_scope=logical_scope,
+        # An explicit historical read means active *at that time*,
+        # not "return an arbitrary descriptor even if it had already
+        # been retired".  The storage query evaluates lifecycle state
+        # as-of ``at_time``, so this still correctly returns a
+        # revision that was later retired.
+        status="active",
+        at_time=normalized_at_time,
+        limit=1,
+    )
+    if not profiles:
+        status_label = "effective historical" if historical else "active"
+        raise CapabilityProfileError(
+            f"{status_label} profile {normalized_key!r} is not available in this exact scope"
+        )
+    profile_entity = profiles[0]
+    profile = _contract_from_entity(
+        profile_entity,
+        CapabilityProfile,
+        digest_field="profile_digest",
+    )
+    if profile.profile_id != profile_entity.entity_id:
+        raise CapabilityProfileError("stored profile identity does not match its descriptor")
+    if profile.profile_key != normalized_key:
+        raise CapabilityProfileError("stored profile key does not match its lineage index")
+    if profile.scope != logical_scope:
+        raise CapabilityProfileError("stored profile capability scope does not match this request")
+    return profile_entity, profile
+
+
 __all__ = ["CapabilityProfileError", "CapabilityProfileCapacityError", "CapabilityProfiles"]
 
 
@@ -725,5 +795,5 @@ def _wrap_profile_scope(name: str) -> None:
     setattr(CapabilityProfiles, name, wrapper)
 
 
-for _name in ("resolve",):
+for _name in ("resolve", "active_identity"):
     _wrap_profile_scope(_name)

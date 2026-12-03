@@ -117,9 +117,42 @@ def _basis(owner: dict, provider: dict, profile_key: str, profile_digest: str) -
     raise ValueError('code_provider_scope_not_authorized')
 
 
+def _effective_profile(runtime: Any, provider: dict, profile_key: str) -> dict:
+    """Prefer live resolve; fall back to stored profile identity when the exact
+    requirement is temporarily not active.
+
+    Selector profiles such as ``l5.default`` still need a live exclusive
+    ``code.implementation`` selection.  An exact profile's digest remains
+    admissible from the active profile record itself, so a quarantine or
+    reopen of that one definition cannot hide a still-valid standing grant.
+    """
+    from eimemory.capabilities.profiles import CapabilityProfileError, CapabilityProfiles
+    profiles = CapabilityProfiles(runtime.store)
+    try:
+        return profiles.resolve(profile_key, runtime_scope=provider, capability_scope='global')
+    except CapabilityProfileError as exc:
+        if 'has no active capability definition' not in str(exc):
+            raise
+        identity = profiles.active_identity(
+            profile_key, runtime_scope=provider, capability_scope='global')
+        exact = [
+            {'capability_id': capability_id}
+            for capability_id, rule in (identity.get('requirements') or {}).items()
+            if isinstance(rule, Mapping) and 'selector' not in rule
+        ]
+        return {
+            'profile': {
+                'profile_id': identity.get('profile_id'),
+                'profile_key': identity.get('profile_key'),
+                'profile_digest': identity.get('profile_digest'),
+            },
+            'requirements': exact,
+            'identity_only': True,
+        }
+
+
 def _profile(runtime: Any, provider: dict, profile_key: str) -> str:
-    from eimemory.capabilities.profiles import CapabilityProfiles
-    resolved = CapabilityProfiles(runtime.store).resolve(profile_key, runtime_scope=provider, capability_scope='global')
+    resolved = _effective_profile(runtime, provider, profile_key)
     requirements = resolved.get('requirements')
     if (not isinstance(requirements, list) or len(requirements) != 1
             or requirements[0].get('capability_id') != CAPABILITY_ID

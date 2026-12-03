@@ -1,3 +1,9 @@
+## [1.15.99]
+
+- Official standing-grant and provider-authority identity now admits the active `code.implementation.exact` Profile digest even when that exact definition is temporarily not active (quarantined or reopened). Live `resolve()` still requires an active definition, and a repair still cannot be issued until it is. Official nightly runs capability incubation before code evolution so the same tick can restore readiness first.
+- Official owner errors now include the `CapabilityProfileError` message instead of only the type name.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower L5 thresholds, or certify product L5 completion. See `docs/releases/v1.15.99.md`.
+
 ## [1.15.98]
 
 - Official capability incubation now reuses an already-stored equivalent evaluation spec when a later acceptance runs under a different profile context, instead of raising `CapabilityIdempotencyConflict` and quarantining a just-revalidated active definition.

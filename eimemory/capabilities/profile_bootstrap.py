@@ -82,10 +82,12 @@ def default_l5_profile(*, capability_scope: str = "global") -> CapabilityProfile
 def code_implementation_exact_profile(*, capability_scope: str = "global") -> CapabilityProfile:
     """Build the immutable exact code.implementation Profile descriptor.
 
-    Standing-grant preparation requires a Profile whose resolved requirements
-    contain only ``code.implementation``. This descriptor names that one
-    capability exactly. It does not replace, rewrite, or weaken ``l5.default``.
-    Thresholds match the official L5 generic profile and are not lowered.
+    Standing-grant identity requires a Profile whose stored requirements
+    name only ``code.implementation``. This descriptor names that one
+    capability exactly. Live readiness still uses ``resolve()`` and still
+    needs an active definition; identity admission does not. It does not
+    replace, rewrite, or weaken ``l5.default``. Thresholds match the official
+    L5 generic profile and are not lowered.
     """
 
     return CapabilityProfile(

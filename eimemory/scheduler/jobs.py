@@ -398,11 +398,13 @@ def run_nightly_jobs(
         l5_v3_reconcile_report = _nightly_step(
             step_reports, "l5_v3_reconcile", lambda: _run_l5_v3_reconcile(runtime, scope=scope)
         )
-        code_evolution_report = _nightly_step(
-            step_reports, "code_evolution", lambda: _run_archived_code_maintenance(runtime, scope=scope, run_id=run_id)
-        )
+        # Incubation may restore a temporarily non-active exact definition
+        # before code evolution admits the standing grant or issues a repair.
         capability_incubation_report = _nightly_step(
             step_reports, "capability_incubation", lambda: _run_capability_incubation(runtime, scope=scope)
+        )
+        code_evolution_report = _nightly_step(
+            step_reports, "code_evolution", lambda: _run_archived_code_maintenance(runtime, scope=scope, run_id=run_id)
         )
         capability_hypothesis_producer_report = _nightly_step(
             step_reports,

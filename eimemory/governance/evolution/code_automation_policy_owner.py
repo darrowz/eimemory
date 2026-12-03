@@ -243,14 +243,17 @@ def _validate_grant(grant: dict, scope: ScopeRef, root: Path, now: datetime, *, 
 
 
 def _verify_profile(runtime: Any, scope: ScopeRef, grant: dict) -> None:
-    from eimemory.capabilities.profiles import CapabilityProfiles
+    from eimemory.governance.evolution.code_evolution_provider_authority import (
+        _effective_profile, verify_provider_authority)
     selector = scope
     if 'capability_authority' in grant:
-        from eimemory.governance.evolution.code_evolution_provider_authority import verify_provider_authority
         authority = verify_provider_authority(runtime, grant['capability_authority'], owner_scope=scope,
                                                profile_key=grant['profile_key'])
         selector = ScopeRef.from_dict(authority['provider_scope'])
-    resolved = CapabilityProfiles(runtime.store).resolve(grant['profile_key'], runtime_scope=selector, capability_scope='global')
+        if authority.get('profile_digest') != grant['profile_digest']:
+            raise ValueError('standing_grant_profile_digest_mismatch')
+        return
+    resolved = _effective_profile(runtime, selector, grant['profile_key'])
     if resolved.get('profile', {}).get('profile_digest') != grant['profile_digest']:
         raise ValueError('standing_grant_profile_digest_mismatch')
 
@@ -424,8 +427,15 @@ def ensure_native_incident_policy(runtime: Any, *, scope: ScopeRef | Mapping[str
             return _issue_locked(runtime, scope_ref, root, selected, record, incident, source,
                                  grant, provider, state, destination)
     except Exception as exc:
-        return {'ok': False, 'status': 'blocked', 'reason': str(exc) if isinstance(exc, ValueError)
-                else 'native_policy_owner_error:' + type(exc).__name__, 'repair_complete': False}
+        if isinstance(exc, ValueError):
+            reason = str(exc)
+        else:
+            reason = 'native_policy_owner_error:' + type(exc).__name__
+            from eimemory.capabilities.profiles import CapabilityProfileError
+            detail = str(exc).strip()
+            if isinstance(exc, CapabilityProfileError) and detail:
+                reason = reason + ':' + detail[:300]
+        return {'ok': False, 'status': 'blocked', 'reason': reason, 'repair_complete': False}
 
 
 def _intent_key(scope: ScopeRef, release: Any, incident: dict) -> str:

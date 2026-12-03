@@ -343,6 +343,14 @@ def test_profile_resolution_fails_closed_for_conflict_and_missing_exact_requirem
                 runtime_scope=RUNTIME_SCOPE,
                 capability_scope=CAPABILITY_SCOPE,
             )
+        identity = missing_profiles.active_identity(
+            "profile.missing",
+            runtime_scope=RUNTIME_SCOPE,
+            capability_scope=CAPABILITY_SCOPE,
+        )
+        assert identity["profile_key"] == "profile.missing"
+        assert identity["profile_id"] == "profile.missing:r1"
+        assert "planning.missing" in identity["requirements"]
     finally:
         missing_store.close()
 
