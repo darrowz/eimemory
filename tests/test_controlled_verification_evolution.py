@@ -230,3 +230,32 @@ def test_controlled_verification_plan_files_are_not_deny_self() -> None:
         )
         assert ok is True, f"{path} blocked: {reason}"
         assert plan.allows_path(path) is True
+
+
+
+def test_resumable_verified_drill_requires_verified_unconsumed_state(tmp_path) -> None:
+    from eimemory.governance.evolution.controlled_verification_evolution import (
+        _resumable_verified_drill,
+    )
+
+    class _Store:
+        def list_verification_receipts(self, transaction_id):
+            return []
+
+    class _Manager:
+        store = _Store()
+
+    existing = {
+        "transaction_id": "tx-resume",
+        "terminal": 0,
+        "current_state": "FULL_SUITE_VERIFIED",
+        "origin": CONTROLLED_DRILL_ORIGIN,
+        "detector": CONTROLLED_DRILL_DETECTOR,
+        "policy_digest": "a" * 64,
+        "authorization_digest": "",
+        "terminal_receipt_digest": "",
+        "payload": {"current_release_bound": True, "bounded_verification": True},
+    }
+    assert _resumable_verified_drill(existing, manager=_Manager(), policy_path=tmp_path / "missing.json") is None
+    existing["authorization_digest"] = "b" * 64
+    assert _resumable_verified_drill(existing, manager=_Manager(), policy_path=tmp_path / "missing.json") is None

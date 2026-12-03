@@ -1,3 +1,10 @@
+## [1.15.105]
+
+- Official policy consumption can now bind `authorization_digest` when a current-release-bound drill already pinned `policy_digest` on earlier verification steps. The previous CAS treated that as `policy_already_consumed` / `transaction authorization identity conflict` after real focused, regression, and bounded full-suite receipts already existed.
+- Official `code-evolution-controlled-drill --apply` resumes a verified, unconsumed drill for the current release instead of abandoning those receipts and issuing a second transaction. New drills no longer pin `policy_digest` before consume.
+- Official Hermes and Codex plugin manifests now match package version 1.15.105, so the official installer version check can pass.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.105.md`.
+
 ## [1.15.104]
 
 - Official current-release-bound drills now identity-patch `eimemory/governance/l5/l5_reader.py`, a path inside the official allow radius. The previous identity target `l5_product_completion.py` is deny-self, so policy load failed closed with `patch_allowed_files_not_protected` before a real transaction could start.

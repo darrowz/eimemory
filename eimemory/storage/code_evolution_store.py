@@ -1495,7 +1495,9 @@ class CodeEvolutionStore:
                     (policy_digest, tx_id, auth_digest, timestamp, payload_json),
                 )
                 idempotent = False
-            if not str(tx["policy_digest"] or ""):
+            existing_policy = str(tx["policy_digest"] or "")
+            existing_auth = str(tx["authorization_digest"] or "")
+            if not existing_policy:
                 cursor = self.conn.execute(
                     "UPDATE code_evolution_transactions SET policy_digest=?,authorization_digest=?,payload_json=?,"
                     "state_version=state_version+1,updated_at=? WHERE transaction_id=? "
@@ -1504,9 +1506,20 @@ class CodeEvolutionStore:
                 )
                 if cursor.rowcount != 1:
                     raise CodeEvolutionConflict("policy consumption transaction CAS failed")
+            elif existing_policy == policy_digest and not existing_auth:
+                # A current-release-bound drill may pin policy_digest on earlier
+                # verification steps before consume binds authorization_digest.
+                cursor = self.conn.execute(
+                    "UPDATE code_evolution_transactions SET authorization_digest=?,payload_json=?,"
+                    "state_version=state_version+1,updated_at=? WHERE transaction_id=? "
+                    "AND terminal=0 AND state_version=? AND policy_digest=? AND authorization_digest=''",
+                    (auth_digest, transaction_payload_json, timestamp, tx_id, int(tx["state_version"]), policy_digest),
+                )
+                if cursor.rowcount != 1:
+                    raise CodeEvolutionConflict("policy consumption transaction CAS failed")
             elif (
-                str(tx["policy_digest"] or "") != policy_digest
-                or str(tx["authorization_digest"] or "") != auth_digest
+                existing_policy != policy_digest
+                or existing_auth != auth_digest
             ):
                 raise CodeEvolutionConflict("transaction authorization identity conflict")
             elif str(tx["payload_json"] or "") != transaction_payload_json:

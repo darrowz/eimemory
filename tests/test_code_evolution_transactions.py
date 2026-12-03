@@ -429,6 +429,52 @@ def test_intent_events_are_append_only_and_policy_is_one_shot(tmp_path) -> None:
         runtime_store.close()
 
 
+
+def test_consume_policy_binds_authorization_when_policy_digest_already_pinned(tmp_path) -> None:
+    runtime_store = RuntimeStore(tmp_path / "runtime")
+    ledger = CodeEvolutionStore(runtime_store)
+    try:
+        created = ledger.create_transaction(_payload())
+        policy_digest = "b" * 64
+        ledger.cas_transition(
+            "tx-1",
+            expected_state=str(created["current_state"]),
+            expected_state_version=int(created["state_version"]),
+            target_state="DIAGNOSED",
+            updates={"policy_digest": policy_digest},
+        )
+        authorization_material = {
+            "transaction_id": "tx-1",
+            "policy_digest": policy_digest,
+        }
+        authorization_digest = digest_json(authorization_material)
+        result = ledger.consume_policy(
+            transaction_id="tx-1",
+            policy_digest=policy_digest,
+            authorization_receipt_digest=authorization_digest,
+            payload={
+                "authorization_material": authorization_material,
+                "authorized_policy": {"ok": True, "policy_digest": policy_digest},
+            },
+        )
+        assert result["idempotent"] is False
+        bound = ledger.get_transaction("tx-1")
+        assert bound["policy_digest"] == policy_digest
+        assert bound["authorization_digest"] == authorization_digest
+        retry = ledger.consume_policy(
+            transaction_id="tx-1",
+            policy_digest=policy_digest,
+            authorization_receipt_digest=authorization_digest,
+            payload={
+                "authorization_material": authorization_material,
+                "authorized_policy": {"ok": True, "policy_digest": policy_digest},
+            },
+        )
+        assert retry["idempotent"] is True
+    finally:
+        runtime_store.close()
+
+
 def test_policy_consumption_requires_digest_bound_authorization_material(tmp_path) -> None:
     runtime_store = RuntimeStore(tmp_path / "runtime")
     ledger = CodeEvolutionStore(runtime_store)

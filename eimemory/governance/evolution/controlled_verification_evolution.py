@@ -154,6 +154,200 @@ def is_current_release_bound_drill(value: Mapping[str, Any] | None) -> bool:
     )
 
 
+
+def _resumable_verified_drill(
+    existing: Mapping[str, Any],
+    *,
+    manager: CodeEvolutionTransactionManager,
+    policy_path: Path,
+) -> dict[str, Any] | None:
+    """Return resume coordinates for a verified drill waiting on policy consume."""
+    from eimemory.governance.evolution.code_automation_policy import load_code_automation_policy
+
+    if int(existing.get("terminal") or 0):
+        return None
+    if str(existing.get("current_state") or "") != "FULL_SUITE_VERIFIED":
+        return None
+    if str(existing.get("origin") or "") != CONTROLLED_DRILL_ORIGIN:
+        return None
+    if str(existing.get("detector") or "") != CONTROLLED_DRILL_DETECTOR:
+        return None
+    if str(existing.get("terminal_receipt_digest") or "").strip():
+        return None
+    policy_digest = str(existing.get("policy_digest") or "")
+    if len(policy_digest) != 64 or str(existing.get("authorization_digest") or "").strip():
+        return None
+    payload = existing.get("payload") if isinstance(existing.get("payload"), Mapping) else {}
+    bound = existing.get("current_release_bound") is True or payload.get("current_release_bound") is True
+    bounded = existing.get("bounded_verification") is True or payload.get("bounded_verification") is True
+    if not bound or not bounded:
+        return None
+    if not policy_path.is_file():
+        return None
+    loaded = load_code_automation_policy(path=policy_path)
+    if loaded.get("ok") is not True or str(loaded.get("policy_digest") or "") != policy_digest:
+        return None
+    receipts = manager.store.list_verification_receipts(str(existing.get("transaction_id") or ""))
+    by_kind = {str(receipt.get("verification_kind") or ""): receipt for receipt in receipts}
+    if set(by_kind) != {"focused", "regression", "full_suite"}:
+        return None
+    if any(
+        receipt.get("result") != "pass" or int(receipt.get("exit_status", 1)) != 0
+        for receipt in by_kind.values()
+    ):
+        return None
+    return {
+        "transaction_id": str(existing["transaction_id"]),
+        "policy_digest": policy_digest,
+    }
+
+
+def _authorize_observe_and_sediment(
+    runtime: Any,
+    *,
+    manager: CodeEvolutionTransactionManager,
+    grant: Mapping[str, Any],
+    official_receipt: Mapping[str, Any],
+    deployment_digest: str,
+    policy_path: Path,
+    policy_digest: str,
+    transaction_id: str,
+    incident_id: str,
+    incident_digest: str,
+    implementation_digest: str,
+    base_commit: str,
+    resumed: bool = False,
+) -> dict[str, Any]:
+    from eimemory.governance.evolution.code_automation_policy import consume_code_automation_policy
+    from eimemory.governance.evolution.code_automation_policy_owner import report_digest
+    from eimemory.governance.evolution.code_evolution_effects import sample_code_evolution_observation
+
+    try:
+        consumed = consume_code_automation_policy(
+            path=policy_path,
+            transaction_id=transaction_id,
+            expected_digest=policy_digest,
+            store=runtime.store,
+        )
+        if consumed.get("ok") is not True:
+            return _fail(
+                str(consumed.get("reason") or "policy_consumption_failed"),
+                transaction_id=transaction_id,
+                detail=str(consumed.get("detail") or "")[:300],
+                resumed=resumed,
+            )
+        authorization_digest = str(
+            consumed.get("authorization_receipt_digest") or consumed.get("authorization_digest") or ""
+        )
+        if len(authorization_digest) != 64:
+            return _fail("authorization_digest_invalid", transaction_id=transaction_id, consumed=consumed, resumed=resumed)
+        transaction = manager.record_result(
+            transaction_id,
+            step="policy_authorization",
+            result_state="POLICY_AUTHORIZED",
+            output_data={"authorization_digest": authorization_digest},
+            updates={"authorization_digest": authorization_digest, "policy_digest": policy_digest},
+        )
+        transaction = manager.record_result(
+            transaction_id,
+            step="current_release_bound_health",
+            result_state="HEALTHY",
+            output_data={"qualification_basis": "controlled_drill"},
+            updates={
+                "candidate_commit": base_commit,
+                "deployed_commit": base_commit,
+            },
+        )
+        started_at = utc_now()
+        transaction = manager.record_result(
+            transaction_id,
+            step="observation_start",
+            result_state="OBSERVING",
+            updates={"observation_started_at": started_at},
+        )
+        observation = sample_code_evolution_observation(runtime, transaction=transaction)
+        if observation.get("ok") is False or observation.get("health_ok") is not True:
+            return _fail(
+                str(observation.get("reason") or "observation_not_valid"),
+                transaction_id=transaction_id,
+                observation=observation,
+                resumed=resumed,
+            )
+        observation_digest = digest_json(observation)
+        receipt_payload = {
+            "qualification_basis": "controlled_drill",
+            "bounded_verification": True,
+            "current_release_bound": True,
+            "organic_incident": False,
+            "candidate_pushed_and_deployed": False,
+            "observation_valid": True,
+            "deployment_receipt_digest": str(observation.get("deployment_receipt_digest") or deployment_digest),
+            "origin": CONTROLLED_DRILL_ORIGIN,
+            "detector": CONTROLLED_DRILL_DETECTOR,
+        }
+        receipt_body = {
+            "outcome": "succeeded_sedimented",
+            "incident_digest": incident_digest,
+            "provider_digest": implementation_digest,
+            "policy_digest": policy_digest,
+            "authorization_digest": authorization_digest,
+            "base_commit": base_commit,
+            "candidate_commit": base_commit,
+            "deployed_commit": base_commit,
+            "observation_digest": observation_digest,
+            "evidence_digest": digest_json(
+                {
+                    "qualification_basis": "controlled_drill",
+                    "transaction_id": transaction_id,
+                    "observation_digest": observation_digest,
+                    "policy_digest": policy_digest,
+                }
+            ),
+            "payload": receipt_payload,
+        }
+        current = manager.store.get_transaction(transaction_id)
+        terminal = manager.store.add_terminal_receipt(
+            transaction_id,
+            receipt_body,
+            terminal_state="SUCCEEDED_SEDIMENTED",
+            expected_state="OBSERVING",
+            expected_state_version=int(current["state_version"]),
+        )
+    except Exception as exc:
+        return _fail(
+            f"controlled_verification_failed:{type(exc).__name__}",
+            transaction_id=transaction_id,
+            detail=str(exc)[:400],
+            resumed=resumed,
+        )
+    return {
+        "ok": True,
+        "status": "succeeded_sedimented",
+        "qualification_basis": "controlled_drill",
+        "origin": CONTROLLED_DRILL_ORIGIN,
+        "detector": CONTROLLED_DRILL_DETECTOR,
+        "organic_incident": False,
+        "bounded_verification": True,
+        "current_release_bound": True,
+        "resumed": resumed,
+        "transaction_id": transaction_id,
+        "incident_id": incident_id,
+        "incident_digest": incident_digest,
+        "terminal_receipt_digest": terminal.get("receipt_digest"),
+        "observation_digest": observation_digest,
+        "policy_digest": policy_digest,
+        "authorization_digest": authorization_digest,
+        "grant_digest": report_digest(grant),
+        "base_commit": base_commit,
+        "candidate_commit": base_commit,
+        "deployed_commit": base_commit,
+        "deployment_receipt_digest": receipt_payload["deployment_receipt_digest"],
+        "deployment_receipt_id": official_receipt.get("receipt_id") or "",
+        "test_plan_id": CONTROLLED_VERIFICATION_TEST_PLAN_ID,
+        "outcome": "succeeded_sedimented",
+    }
+
+
 def run_controlled_verification_evolution(
     runtime: Any,
     *,
@@ -335,6 +529,34 @@ def run_controlled_verification_evolution(
         plan["status"] = "planned"
         plan["reason"] = "apply_required"
         return plan
+
+    manager = CodeEvolutionTransactionManager(runtime, owner_id=OWNER_ID)
+    policy_path = Path(runtime.store.root) / POLICY_RELATIVE
+    existing = manager.store.find_incident_transaction(
+        scope=scope_ref,
+        repository_root=str(root),
+        incident_id=incident_id,
+        incident_digest=incident_digest,
+        base_commit=base_commit,
+    )
+    if existing is not None:
+        resume = _resumable_verified_drill(existing, manager=manager, policy_path=policy_path)
+        if resume is not None:
+            return _authorize_observe_and_sediment(
+                runtime,
+                manager=manager,
+                grant=grant,
+                official_receipt=official_receipt,
+                deployment_digest=deployment_digest,
+                policy_path=policy_path,
+                policy_digest=resume["policy_digest"],
+                transaction_id=resume["transaction_id"],
+                incident_id=incident_id,
+                incident_digest=incident_digest,
+                implementation_digest=implementation_digest,
+                base_commit=base_commit,
+                resumed=True,
+            )
 
     # Identity-only patch of a path inside the official allow radius. The L5
     # product-completion module is deny-self and cannot be registered as an
@@ -521,7 +743,9 @@ def run_controlled_verification_evolution(
                     "candidate_tree_digest": candidate_tree_digest,
                     "candidate_commit": base_commit,
                     "deployed_commit": base_commit,
-                    "policy_digest": policy_digest,
+                    # policy_digest is bound atomically with authorization
+                    # during consume_code_automation_policy. Pinning it earlier
+                    # leaves authorization_digest empty and consume fails closed.
                 },
             )
         for phase, state in (
@@ -586,124 +810,27 @@ def run_controlled_verification_evolution(
                 result_state=state,
                 output_data={"receipt_digest": receipt.get("receipt_digest")},
             )
-        consumed = consume_code_automation_policy(
-            path=policy_path,
-            transaction_id=transaction_id,
-            expected_digest=policy_digest,
-            store=runtime.store,
-        )
-        if consumed.get("ok") is not True:
-            return _fail(
-                str(consumed.get("reason") or "policy_consumption_failed"),
-                transaction_id=transaction_id,
-            )
-        authorization_digest = str(
-            consumed.get("authorization_receipt_digest") or consumed.get("authorization_digest") or ""
-        )
-        if len(authorization_digest) != 64:
-            return _fail("authorization_digest_invalid", transaction_id=transaction_id, consumed=consumed)
-        transaction = manager.record_result(
-            transaction_id,
-            step="policy_authorization",
-            result_state="POLICY_AUTHORIZED",
-            output_data={"authorization_digest": authorization_digest},
-            updates={"authorization_digest": authorization_digest, "policy_digest": policy_digest},
-        )
-        transaction = manager.record_result(
-            transaction_id,
-            step="current_release_bound_health",
-            result_state="HEALTHY",
-            output_data={"qualification_basis": "controlled_drill"},
-            updates={
-                "candidate_commit": base_commit,
-                "deployed_commit": base_commit,
-            },
-        )
-        started_at = utc_now()
-        transaction = manager.record_result(
-            transaction_id,
-            step="observation_start",
-            result_state="OBSERVING",
-            updates={"observation_started_at": started_at},
-        )
-        observation = sample_code_evolution_observation(runtime, transaction=transaction)
-        if observation.get("ok") is False or observation.get("health_ok") is not True:
-            return _fail(
-                str(observation.get("reason") or "observation_not_valid"),
-                transaction_id=transaction_id,
-                observation=observation,
-            )
-        observation_digest = digest_json(observation)
-        receipt_payload = {
-            "qualification_basis": "controlled_drill",
-            "bounded_verification": True,
-            "current_release_bound": True,
-            "organic_incident": False,
-            "candidate_pushed_and_deployed": False,
-            "observation_valid": True,
-            "deployment_receipt_digest": str(observation.get("deployment_receipt_digest") or deployment_digest),
-            "origin": CONTROLLED_DRILL_ORIGIN,
-            "detector": CONTROLLED_DRILL_DETECTOR,
-        }
-        receipt_body = {
-            "outcome": "succeeded_sedimented",
-            "incident_digest": incident_digest,
-            "provider_digest": implementation_digest,
-            "policy_digest": policy_digest,
-            "authorization_digest": authorization_digest,
-            "base_commit": base_commit,
-            "candidate_commit": base_commit,
-            "deployed_commit": base_commit,
-            "observation_digest": observation_digest,
-            "evidence_digest": digest_json(
-                {
-                    "qualification_basis": "controlled_drill",
-                    "transaction_id": transaction_id,
-                    "observation_digest": observation_digest,
-                    "policy_digest": policy_digest,
-                }
-            ),
-            "payload": receipt_payload,
-        }
-        current = manager.store.get_transaction(transaction_id)
-        terminal = manager.store.add_terminal_receipt(
-            transaction_id,
-            receipt_body,
-            terminal_state="SUCCEEDED_SEDIMENTED",
-            expected_state="OBSERVING",
-            expected_state_version=int(current["state_version"]),
-        )
     except Exception as exc:
         return _fail(
             f"controlled_verification_failed:{type(exc).__name__}",
             transaction_id=transaction_id,
             detail=str(exc)[:400],
         )
-    return {
-        "ok": True,
-        "status": "succeeded_sedimented",
-        "qualification_basis": "controlled_drill",
-        "origin": CONTROLLED_DRILL_ORIGIN,
-        "detector": CONTROLLED_DRILL_DETECTOR,
-        "organic_incident": False,
-        "bounded_verification": True,
-        "current_release_bound": True,
-        "transaction_id": transaction_id,
-        "incident_id": incident_id,
-        "incident_digest": incident_digest,
-        "terminal_receipt_digest": terminal.get("receipt_digest"),
-        "observation_digest": observation_digest,
-        "policy_digest": policy_digest,
-        "authorization_digest": authorization_digest,
-        "grant_digest": report_digest(grant),
-        "base_commit": base_commit,
-        "candidate_commit": base_commit,
-        "deployed_commit": base_commit,
-        "deployment_receipt_digest": receipt_payload["deployment_receipt_digest"],
-        "deployment_receipt_id": official_receipt.get("receipt_id") or "",
-        "test_plan_id": CONTROLLED_VERIFICATION_TEST_PLAN_ID,
-        "outcome": "succeeded_sedimented",
-    }
+    return _authorize_observe_and_sediment(
+        runtime,
+        manager=manager,
+        grant=grant,
+        official_receipt=official_receipt,
+        deployment_digest=deployment_digest,
+        policy_path=policy_path,
+        policy_digest=policy_digest,
+        transaction_id=transaction_id,
+        incident_id=incident_id,
+        incident_digest=incident_digest,
+        implementation_digest=implementation_digest,
+        base_commit=base_commit,
+        resumed=False,
+    )
 
 
 __all__ = [
