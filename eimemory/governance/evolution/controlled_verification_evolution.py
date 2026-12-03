@@ -119,7 +119,11 @@ def run_controlled_verification_evolution(
         protected_paths_digest,
         remote_url_digest,
     )
-    from eimemory.governance.release.deployment_receipt import inspect_immutable_deployment
+    from eimemory.governance.release.deployment_receipt import (
+        default_deployment_current_link,
+        default_deployment_health_url,
+        inspect_immutable_deployment,
+    )
     from eimemory.governance.release.evidence_contract import current_release_identity
     from eimemory.adapters.hermes import code_implementation as provider_mod
     from eimemory.adapters.hermes.code_implementation import resolve_code_implementation_provider
@@ -170,10 +174,16 @@ def run_controlled_verification_evolution(
             runtime,
             scope=scope_ref,
             repo=root,
+            current_link=default_deployment_current_link(),
+            health_url=default_deployment_health_url(),
             expected_commit=base_commit,
         )
     except Exception as exc:
-        return _fail(f"current_deployment_unverified:{type(exc).__name__}")
+        detail = str(exc).strip().replace("\n", " ")[:200]
+        reason = f"current_deployment_unverified:{type(exc).__name__}"
+        if detail:
+            reason = reason + ":" + detail
+        return _fail(reason)
     if deployment.get("ok") is not True:
         return _fail("current_deployment_not_healthy", deployment=deployment)
     deployment_digest = str(deployment.get("deployment_receipt_digest") or "")
