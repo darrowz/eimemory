@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.107" src="https://img.shields.io/badge/version-1.15.107-blue">
+  <img alt="Package version 1.15.108" src="https://img.shields.io/badge/version-1.15.108-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,9 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.107, source package)
+## Current package status (1.15.108, source package)
 
-The [1.15.107 release notes](docs/releases/v1.15.107.md) make official controlled-drill observation use the same runtime capability catalog as CLI `l5-readiness`, so a current-release-bound drill no longer fails observation with a false `current_lineage_incompatible` while readiness stays green. The [1.15.106 release notes](docs/releases/v1.15.106.md) still cover aborting a verified controlled drill superseded by a later official deploy. A drill stays tagged `origin=controlled_drill` and is never rewritten as an organic `system_detector` incident. These changes do not invent catalog or recall passes, treat smoke as judged quality, or lower organic-incident thresholds.
+The [1.15.108 release notes](docs/releases/v1.15.108.md) abort a superseded controlled drill that stayed in `OBSERVING` after a later official deploy, clearing the repository lock without rolling back that deploy. The [1.15.107 release notes](docs/releases/v1.15.107.md) still cover observation samples using the runtime capability catalog. A drill stays tagged `origin=controlled_drill` and is never rewritten as an organic `system_detector` incident. These changes do not invent catalog or recall passes, treat smoke as judged quality, or lower organic-incident thresholds.
 
 
 The [1.15.99 release notes](docs/releases/v1.15.99.md) stop official learn-watch and code-evolution grant admission from treating a temporarily non-active `code.implementation` definition as a missing `code.implementation.exact` Profile. The exact Profile and `l5.default` are unchanged; official incubation now runs before code evolution in the same nightly. These changes do not invent catalog or recall passes, treat smoke as judged quality, lower thresholds, or certify product L5 completion.

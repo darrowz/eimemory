@@ -1056,6 +1056,20 @@ def resume_code_evolution_transactions(
                 reports.append(record_transaction_hypothesis_feedback(runtime, transaction_id=transaction_id, scope=scope_ref))
             continue
         state = str(transaction.get("current_state") or "")
+        # Controlled drills pin base_commit to a release. After a later official
+        # deploy, abort before observation/effects so a superseded OBSERVING
+        # (or authorized HEALTHY) drill cannot keep the repository lock or
+        # fail learn-watch with an empty deployment_receipt_digest.
+        if state in FORWARD_EFFECT_STATES or state == "OBSERVING":
+            aborted = _abort_stale_non_current_controlled_drill(
+                runtime,
+                manager=manager,
+                transaction=transaction,
+                scope=scope_ref,
+            )
+            if aborted is not None:
+                reports.append(aborted)
+                continue
         if state in {"DEPLOY_INTENT", "DEPLOYED_VERIFIED", "HEALTHY", "OBSERVING"}:
             failed_worker = _recover_failed_managed_observation(runtime, manager=manager, transaction=transaction)
             if failed_worker is not None:
@@ -1063,15 +1077,6 @@ def resume_code_evolution_transactions(
                 continue
         if state in FORWARD_EFFECT_STATES and state not in {"COMMIT_INTENT", "PUSH_INTENT", "DEPLOY_INTENT"}:
             if not effect_execution_authorized(transaction):
-                aborted = _abort_stale_non_current_controlled_drill(
-                    runtime,
-                    manager=manager,
-                    transaction=transaction,
-                    scope=scope_ref,
-                )
-                if aborted is not None:
-                    reports.append(aborted)
-                    continue
                 reports.append({"ok": False, "transaction_id": transaction_id, "status": "effect_execution_not_authorized", "state": state})
                 continue
             from eimemory.governance.evolution.code_evolution_effects import execute_code_evolution_effects

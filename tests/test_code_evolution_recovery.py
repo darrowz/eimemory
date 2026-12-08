@@ -1099,6 +1099,94 @@ def test_resume_aborts_stale_non_current_controlled_drill(tmp_path, monkeypatch)
         )
 
 
+
+def test_resume_aborts_stale_observing_controlled_drill(tmp_path, monkeypatch):
+    """Superseded OBSERVING drills must terminalize without external rollback."""
+    from contextlib import closing
+    from types import SimpleNamespace
+
+    from eimemory.contracts.code_incident_provenance import (
+        CONTROLLED_DRILL_DETECTOR,
+        CONTROLLED_DRILL_ORIGIN,
+    )
+
+    stale = "3" * 40
+    current = "4" * 40
+    with closing(RuntimeStore(tmp_path / "runtime")) as store:
+        manager = CodeEvolutionTransactionManager(store, owner_id="stale-observing-test")
+        manager.create_detected(
+            {
+                "transaction_id": "stale-observing-drill",
+                "idempotency_key": "idem-stale-observing-drill",
+                "scope": {
+                    "tenant_id": "tenant",
+                    "agent_id": "agent",
+                    "workspace_id": "workspace",
+                    "user_id": "user",
+                },
+                "incident": {
+                    "incident_id": f"controlled-verification:{stale}",
+                    "incident_class": "l5.control_plane_wiring",
+                },
+                "repository": {
+                    "root": "/repo",
+                    "remote": "origin",
+                    "ref": "master",
+                    "base_commit": stale,
+                },
+                "origin": CONTROLLED_DRILL_ORIGIN,
+                "detector": CONTROLLED_DRILL_DETECTOR,
+                "known_before_detection": False,
+                "prior_user_reported": False,
+                "manual_bootstrap": False,
+                "payload": {
+                    "bounded_verification": True,
+                    "current_release_bound": True,
+                    "qualification_basis": "controlled_drill",
+                },
+            }
+        )
+        for state in (
+            "DIAGNOSED",
+            "PROVIDER_RESOLVED",
+            "PATCH_PROPOSED",
+            "PATCH_VALIDATED",
+            "CANDIDATE_MATERIALIZED",
+            "FOCUSED_VERIFIED",
+            "REGRESSION_VERIFIED",
+            "FULL_SUITE_VERIFIED",
+            "POLICY_AUTHORIZED",
+            "COMMIT_INTENT",
+            "COMMITTED",
+            "PUSH_INTENT",
+            "PUSHED",
+            "DEPLOY_INTENT",
+            "DEPLOYED_VERIFIED",
+            "HEALTHY",
+            "OBSERVING",
+        ):
+            manager.transition("stale-observing-drill", state)
+        monkeypatch.setattr(
+            "eimemory.governance.release.evidence_contract.current_release_identity",
+            lambda runtime, scope, **kwargs: SimpleNamespace(commit=current),
+        )
+        result = resume_code_evolution_transactions(
+            store,
+            scope={
+                "tenant_id": "tenant",
+                "agent_id": "agent",
+                "workspace_id": "workspace",
+                "user_id": "user",
+            },
+        )
+        assert result["ok"] is True
+        assert result["reports"][0]["status"] == "stale_non_current_release_controlled_drill"
+        assert result["reports"][0]["state"] == "ABORTED_CANDIDATE_RESTORED"
+        row = manager.store.get_transaction("stale-observing-drill")
+        assert int(row.get("terminal") or 0) == 1
+        assert row["current_state"] == "ABORTED_CANDIDATE_RESTORED"
+
+
 def test_resume_keeps_unauthorized_current_release_controlled_drill(tmp_path, monkeypatch):
     from contextlib import closing
     from types import SimpleNamespace
