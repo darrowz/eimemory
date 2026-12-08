@@ -1,3 +1,8 @@
+## [1.15.110]
+
+- Observation provenance now retains `detector`, so `qualifying_origin` recognizes current-release-bound controlled drills during L5 observation semantics. Without the detector, every drill falsely expected `incident_not_system_originated` and failed `gaps_incident_specific` even when lineage and the five pending gaps were correct.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.110.md`.
+
 ## [1.15.109]
 
 - Current-release-bound controlled drills left in `OBSERVING` after a failed observation sample now resume through the official sediment path (single healthy sample → `SUCCEEDED_SEDIMENTED`) instead of the organic observation recorder that requires `candidate_pushed_and_deployed`. Controlled drills never push a candidate; learn-watch no longer reports `candidate_deployment_receipt_missing` for that shape.

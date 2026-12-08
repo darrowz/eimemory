@@ -1425,6 +1425,12 @@ def _observation_provenance(value: Mapping[str, Any]) -> dict[str, Any] | None:
     }:
         return None
     result: dict[str, Any] = {"origin": origin}
+    # Retain detector so qualifying_origin() can recognize controlled drills.
+    # Dropping it made every drill look non-qualifying and forced a false
+    # incident_not_system_originated expectation during observation.
+    detector = value.get("detector")
+    if isinstance(detector, str) and detector.strip():
+        result["detector"] = detector.strip()
     for field in ("known_before_detection", "prior_user_reported", "manual_bootstrap"):
         raw = value.get(field)
         if field not in value:

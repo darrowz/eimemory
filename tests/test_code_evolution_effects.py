@@ -1097,3 +1097,21 @@ def test_missing_bwrap_maps_to_verification_sandbox_unavailable(tmp_path, monkey
     )
     assert result.exit_status == 126
     assert result.output == b"verification_sandbox_unavailable"
+
+
+def test_controlled_drill_observation_semantics_keep_detector() -> None:
+    from eimemory.contracts.code_incident_provenance import (
+        CONTROLLED_DRILL_DETECTOR,
+        CONTROLLED_DRILL_ORIGIN,
+    )
+
+    transaction = _observation_transaction(
+        origin=CONTROLLED_DRILL_ORIGIN,
+        detector=CONTROLLED_DRILL_DETECTOR,
+    )
+    report = _pending_observation_report()
+    report["transaction_evidence"].update(transaction)
+    accepted, measure = _l5_observation_semantics(report, transaction)
+    assert accepted is True
+    assert measure["checks"]["gaps_incident_specific"] is True
+    assert "incident_not_system_originated" not in report["gaps"]
