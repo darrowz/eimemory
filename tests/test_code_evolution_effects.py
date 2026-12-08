@@ -1055,9 +1055,13 @@ def test_observation_uses_transaction_profile_and_still_requires_live_deployment
         assert kwargs["expected_commit"] == "a" * 40
         return {"ok": deployment_ok, "deployment_receipt_digest": "b" * 64}
     monkeypatch.setattr("eimemory.governance.deployment_receipt.inspect_immutable_deployment", inspect)
-    sample = effects_module.sample_code_evolution_observation(SimpleNamespace(), transaction=transaction)
+    catalog = object()
+    sample = effects_module.sample_code_evolution_observation(
+        SimpleNamespace(capability_catalog=catalog), transaction=transaction
+    )
     assert calls[0]["profile_key"] == transaction["profile_key"]
     assert calls[0]["reader_mode"] == "v3"
+    assert calls[0]["catalog"] is catalog
     assert sample["health_ok"] is deployment_ok
     assert sample["hard_failure"] is not deployment_ok
 

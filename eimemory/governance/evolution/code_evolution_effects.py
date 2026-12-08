@@ -1323,6 +1323,11 @@ def sample_code_evolution_observation(
         if authority is not None:
             authority = verify_provider_authority(runtime, authority, owner_scope=scope, profile_key=profile_key)
             provider_scope = authority['provider_scope']
+        # Match the official readiness façade: pass the runtime capability
+        # catalog so lineage attestation can re-verify under the same contract
+        # release-closure recorded (including legacy_compatibility fallback).
+        # Omitting the catalog made current-release-bound drills fail observation
+        # with current_lineage_incompatible while CLI l5-readiness stayed green.
         report = build_l5_effective_report(
             runtime,
             scope=scope,
@@ -1332,6 +1337,7 @@ def sample_code_evolution_observation(
             persist=False,
             repo_root=str(_trusted_root()),
             limit=500,
+            catalog=getattr(runtime, "capability_catalog", None),
         )
         provider = resolve_provider_authority(
             runtime,

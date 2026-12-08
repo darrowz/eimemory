@@ -1,6 +1,6 @@
 [project]
 name = "eimemory"
-version = "1.15.106"
+version = "1.15.107"
 description = "Local-first memory and evidence-gated learning for long-running AI agents."
 readme = "README.md"
 license = "MIT"

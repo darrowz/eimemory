@@ -1,3 +1,8 @@
+## [1.15.107]
+
+- Official controlled-drill observation now passes the runtime capability catalog into the L5 effective reader, matching CLI `l5-readiness`. Without the catalog, current-release-bound drills could fail observation with `current_lineage_incompatible` / `observation_not_valid` while readiness stayed green, leaving an authorized drill stuck in `OBSERVING`.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.107.md`.
+
 ## [1.15.106]
 
 - Official learn-watch/nightly recovery now terminalizes a verified, unconsumed `controlled_drill` that is still nonterminal after a later immutable deploy supersedes its `base_commit`. The abort writes an auditable `ABORTED_CANDIDATE_RESTORED` receipt with reason `stale_non_current_release_controlled_drill`, clears the repository lock, and stops the hard `effect_execution_not_authorized` cascade without deleting ledger rows. Current-release drills and organic incidents stay unchanged.
