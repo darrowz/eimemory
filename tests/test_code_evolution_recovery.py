@@ -1004,3 +1004,171 @@ def test_observation_existing_owner_is_in_progress_without_mutating_sample(tmp_p
         assert result == {'ok': True, 'transaction_id': 'busy-observation', 'status': 'in_progress',
                           'reason': 'existing_lease_busy', 'repair_complete': False}
         assert manager.store.get_transaction('busy-observation') == before
+
+
+def test_resume_aborts_stale_non_current_controlled_drill(tmp_path, monkeypatch):
+    from contextlib import closing
+    from types import SimpleNamespace
+
+    from eimemory.contracts.code_incident_provenance import (
+        CONTROLLED_DRILL_DETECTOR,
+        CONTROLLED_DRILL_ORIGIN,
+    )
+
+    stale = "1" * 40
+    current = "2" * 40
+    with closing(RuntimeStore(tmp_path / "runtime")) as store:
+        manager = CodeEvolutionTransactionManager(store, owner_id="stale-drill-test")
+        manager.create_detected(
+            {
+                "transaction_id": "stale-controlled-drill",
+                "idempotency_key": "idem-stale-controlled-drill",
+                "scope": {
+                    "tenant_id": "tenant",
+                    "agent_id": "agent",
+                    "workspace_id": "workspace",
+                    "user_id": "user",
+                },
+                "incident": {
+                    "incident_id": f"controlled-verification:{stale}",
+                    "incident_class": "l5.control_plane_wiring",
+                },
+                "repository": {
+                    "root": "/repo",
+                    "remote": "origin",
+                    "ref": "master",
+                    "base_commit": stale,
+                },
+                "origin": CONTROLLED_DRILL_ORIGIN,
+                "detector": CONTROLLED_DRILL_DETECTOR,
+                "known_before_detection": False,
+                "prior_user_reported": False,
+                "manual_bootstrap": False,
+                "payload": {
+                    "bounded_verification": True,
+                    "current_release_bound": True,
+                    "qualification_basis": "controlled_drill",
+                },
+            }
+        )
+        for state in (
+            "DIAGNOSED",
+            "PROVIDER_RESOLVED",
+            "PATCH_PROPOSED",
+            "PATCH_VALIDATED",
+            "CANDIDATE_MATERIALIZED",
+            "FOCUSED_VERIFIED",
+            "REGRESSION_VERIFIED",
+            "FULL_SUITE_VERIFIED",
+        ):
+            manager.transition("stale-controlled-drill", state)
+        monkeypatch.setattr(
+            "eimemory.governance.release.evidence_contract.current_release_identity",
+            lambda runtime, scope, **kwargs: SimpleNamespace(commit=current),
+        )
+        result = resume_code_evolution_transactions(
+            store,
+            scope={
+                "tenant_id": "tenant",
+                "agent_id": "agent",
+                "workspace_id": "workspace",
+                "user_id": "user",
+            },
+        )
+        assert result["ok"] is True
+        assert result["reports"] == [
+            {
+                "ok": True,
+                "transaction_id": "stale-controlled-drill",
+                "status": "stale_non_current_release_controlled_drill",
+                "state": "ABORTED_CANDIDATE_RESTORED",
+                "base_commit": stale,
+                "current_commit": current,
+                "repair_complete": True,
+                "terminal": True,
+            }
+        ]
+        row = manager.store.get_transaction("stale-controlled-drill")
+        assert row["terminal"] is True or int(row.get("terminal") or 0) == 1
+        assert row["current_state"] == "ABORTED_CANDIDATE_RESTORED"
+        receipt = manager.store.get_terminal_receipt("stale-controlled-drill")
+        assert receipt["outcome"] == "aborted_candidate_restored"
+        assert receipt.get("reason") == "stale_non_current_release_controlled_drill" or (
+            isinstance(receipt.get("payload"), dict)
+            and receipt["payload"].get("reason") == "stale_non_current_release_controlled_drill"
+        )
+
+
+def test_resume_keeps_unauthorized_current_release_controlled_drill(tmp_path, monkeypatch):
+    from contextlib import closing
+    from types import SimpleNamespace
+
+    from eimemory.contracts.code_incident_provenance import (
+        CONTROLLED_DRILL_DETECTOR,
+        CONTROLLED_DRILL_ORIGIN,
+    )
+
+    commit = "a" * 40
+    with closing(RuntimeStore(tmp_path / "runtime")) as store:
+        manager = CodeEvolutionTransactionManager(store, owner_id="current-drill-test")
+        manager.create_detected(
+            {
+                "transaction_id": "current-controlled-drill",
+                "idempotency_key": "idem-current-controlled-drill",
+                "scope": {
+                    "tenant_id": "tenant",
+                    "agent_id": "agent",
+                    "workspace_id": "workspace",
+                    "user_id": "user",
+                },
+                "incident": {
+                    "incident_id": f"controlled-verification:{commit}",
+                    "incident_class": "l5.control_plane_wiring",
+                },
+                "repository": {
+                    "root": "/repo",
+                    "remote": "origin",
+                    "ref": "master",
+                    "base_commit": commit,
+                },
+                "origin": CONTROLLED_DRILL_ORIGIN,
+                "detector": CONTROLLED_DRILL_DETECTOR,
+                "known_before_detection": False,
+                "prior_user_reported": False,
+                "manual_bootstrap": False,
+                "payload": {
+                    "bounded_verification": True,
+                    "current_release_bound": True,
+                    "qualification_basis": "controlled_drill",
+                },
+            }
+        )
+        for state in (
+            "DIAGNOSED",
+            "PROVIDER_RESOLVED",
+            "PATCH_PROPOSED",
+            "PATCH_VALIDATED",
+            "CANDIDATE_MATERIALIZED",
+            "FOCUSED_VERIFIED",
+            "REGRESSION_VERIFIED",
+            "FULL_SUITE_VERIFIED",
+        ):
+            manager.transition("current-controlled-drill", state)
+        monkeypatch.setattr(
+            "eimemory.governance.release.evidence_contract.current_release_identity",
+            lambda runtime, scope, **kwargs: SimpleNamespace(commit=commit),
+        )
+        result = resume_code_evolution_transactions(
+            store,
+            scope={
+                "tenant_id": "tenant",
+                "agent_id": "agent",
+                "workspace_id": "workspace",
+                "user_id": "user",
+            },
+        )
+        assert result["ok"] is False
+        assert result["reports"][0]["status"] == "effect_execution_not_authorized"
+        row = manager.store.get_transaction("current-controlled-drill")
+        assert int(row.get("terminal") or 0) == 0
+        assert row["current_state"] == "FULL_SUITE_VERIFIED"

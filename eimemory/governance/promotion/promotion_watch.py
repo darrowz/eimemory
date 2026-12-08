@@ -894,6 +894,129 @@ def _recover_failed_managed_observation(runtime, *, manager, transaction):
                 pass
 
 
+
+def _abort_stale_non_current_controlled_drill(
+    runtime: GovernanceRuntime,
+    *,
+    manager: Any,
+    transaction: dict[str, Any],
+    scope: ScopeRef,
+) -> dict[str, Any] | None:
+    """Terminalize a verified controlled drill whose base release is no longer live.
+
+    Controlled drills pin ``base_commit`` to the then-current immutable release.
+    After a later official deploy, that transaction cannot resume (incident id and
+    policy are release-bound) but still holds the repository lock and makes
+    learn-watch/nightly report ``effect_execution_not_authorized``. Aborting with
+    an auditable terminal receipt clears the lock without deleting ledger rows.
+    Organic incidents are never auto-aborted here.
+    """
+
+    from eimemory.contracts.code_incident_provenance import (
+        CONTROLLED_DRILL_DETECTOR,
+        CONTROLLED_DRILL_ORIGIN,
+        is_controlled_drill,
+    )
+    from eimemory.governance.release.evidence_contract import current_release_identity
+    from eimemory.storage.code_evolution_store import (
+        CodeEvolutionConflict,
+        CodeEvolutionLeaseBusy,
+        digest_json,
+        utc_now,
+    )
+
+    if int(transaction.get("terminal") or 0):
+        return None
+    if not is_controlled_drill(transaction):
+        return None
+    if str(transaction.get("origin") or "") != CONTROLLED_DRILL_ORIGIN:
+        return None
+    if str(transaction.get("detector") or "") != CONTROLLED_DRILL_DETECTOR:
+        return None
+    if str(transaction.get("terminal_receipt_digest") or "").strip():
+        return None
+    base = str(transaction.get("base_commit") or "").strip().lower()
+    if len(base) != 40 or any(char not in "0123456789abcdef" for char in base):
+        return None
+    release = current_release_identity(runtime, scope)
+    if release is None:
+        return None
+    current = str(getattr(release, "commit", "") or "").strip().lower()
+    if len(current) != 40 or any(char not in "0123456789abcdef" for char in current):
+        return None
+    if base == current:
+        return None
+    transaction_id = str(transaction.get("transaction_id") or "")
+    if not transaction_id:
+        return None
+    reason = "stale_non_current_release_controlled_drill"
+    evidence = digest_json(
+        {
+            "reason": reason,
+            "base_commit": base,
+            "current_commit": current,
+            "transaction_id": transaction_id,
+            "state": str(transaction.get("current_state") or ""),
+        }
+    )
+    acquired = False
+    try:
+        manager.acquire_lease(transaction_id)
+        acquired = True
+    except CodeEvolutionLeaseBusy:
+        return {
+            "ok": True,
+            "transaction_id": transaction_id,
+            "status": "in_progress",
+            "reason": "existing_lease_busy",
+            "repair_complete": False,
+        }
+    except CodeEvolutionConflict:
+        return None
+    try:
+        terminal = manager.terminalize(
+            transaction_id,
+            {
+                "outcome": "aborted_candidate_restored",
+                "incident_digest": str(transaction.get("incident_digest") or ""),
+                "provider_digest": str(transaction.get("implementation_digest") or ""),
+                "policy_digest": str(transaction.get("policy_digest") or ""),
+                "authorization_digest": str(transaction.get("authorization_digest") or ""),
+                "base_commit": base,
+                "candidate_commit": str(transaction.get("candidate_commit") or ""),
+                "deployed_commit": str(transaction.get("deployed_commit") or ""),
+                "evidence_digest": evidence,
+                "reason": reason,
+                "created_at": utc_now(),
+            },
+            terminal_state="ABORTED_CANDIDATE_RESTORED",
+        )
+    except (OSError, RuntimeError, ValueError, KeyError, TypeError) as exc:
+        return {
+            "ok": False,
+            "transaction_id": transaction_id,
+            "status": "stale_controlled_drill_abort_failed",
+            "reason": type(exc).__name__,
+            "state": str(transaction.get("current_state") or ""),
+        }
+    finally:
+        if acquired:
+            try:
+                manager.release_lease(transaction_id)
+            except CodeEvolutionConflict:
+                pass
+    return {
+        "ok": True,
+        "transaction_id": transaction_id,
+        "status": reason,
+        "state": str((terminal or {}).get("current_state") or "ABORTED_CANDIDATE_RESTORED"),
+        "base_commit": base,
+        "current_commit": current,
+        "repair_complete": True,
+        "terminal": True,
+    }
+
+
 def resume_code_evolution_transactions(
     runtime: GovernanceRuntime,
     *,
@@ -940,6 +1063,15 @@ def resume_code_evolution_transactions(
                 continue
         if state in FORWARD_EFFECT_STATES and state not in {"COMMIT_INTENT", "PUSH_INTENT", "DEPLOY_INTENT"}:
             if not effect_execution_authorized(transaction):
+                aborted = _abort_stale_non_current_controlled_drill(
+                    runtime,
+                    manager=manager,
+                    transaction=transaction,
+                    scope=scope_ref,
+                )
+                if aborted is not None:
+                    reports.append(aborted)
+                    continue
                 reports.append({"ok": False, "transaction_id": transaction_id, "status": "effect_execution_not_authorized", "state": state})
                 continue
             from eimemory.governance.evolution.code_evolution_effects import execute_code_evolution_effects

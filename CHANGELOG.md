@@ -1,3 +1,8 @@
+## [1.15.106]
+
+- Official learn-watch/nightly recovery now terminalizes a verified, unconsumed `controlled_drill` that is still nonterminal after a later immutable deploy supersedes its `base_commit`. The abort writes an auditable `ABORTED_CANDIDATE_RESTORED` receipt with reason `stale_non_current_release_controlled_drill`, clears the repository lock, and stops the hard `effect_execution_not_authorized` cascade without deleting ledger rows. Current-release drills and organic incidents stay unchanged.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.106.md`.
+
 ## [1.15.105]
 
 - Official policy consumption can now bind `authorization_digest` when a current-release-bound drill already pinned `policy_digest` on earlier verification steps. The previous CAS treated that as `policy_already_consumed` / `transaction authorization identity conflict` after real focused, regression, and bounded full-suite receipts already existed.
