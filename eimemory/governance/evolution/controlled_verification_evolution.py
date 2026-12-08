@@ -833,10 +833,174 @@ def run_controlled_verification_evolution(
     )
 
 
+def complete_observing_controlled_drill(
+    runtime: Any,
+    *,
+    transaction_id: str = "",
+    transaction: Mapping[str, Any] | None = None,
+    owner_id: str = "",
+) -> dict[str, Any]:
+    """Finish a current-release-bound drill left in OBSERVING after a failed sample.
+
+    Controlled drills do not push a candidate (`candidate_pushed_and_deployed` stays
+    false) and sediment from a single healthy observation sample. Learn-watch's
+    organic observation recorder rejects that shape; resume must reuse this path
+    instead of inventing a push/deploy receipt.
+    """
+
+    from eimemory.governance.evolution.code_evolution_effects import sample_code_evolution_observation
+
+    manager = CodeEvolutionTransactionManager(
+        runtime,
+        owner_id=owner_id or f"{OWNER_ID}:observe-complete",
+    )
+    current = dict(transaction or {})
+    if not current:
+        if not transaction_id:
+            return _fail("transaction_id_required")
+        loaded = manager.store.get_transaction(transaction_id)
+        if loaded is None:
+            return _fail("transaction_not_found", transaction_id=transaction_id)
+        current = loaded
+    transaction_id = str(current.get("transaction_id") or transaction_id or "")
+    if not transaction_id:
+        return _fail("transaction_id_required")
+    if int(current.get("terminal") or 0):
+        return {
+            "ok": True,
+            "status": "already_terminal",
+            "transaction_id": transaction_id,
+            "state": str(current.get("current_state") or ""),
+            "terminal": True,
+        }
+    if str(current.get("current_state") or "") != "OBSERVING":
+        return _fail(
+            "controlled_drill_not_observing",
+            transaction_id=transaction_id,
+            state=str(current.get("current_state") or ""),
+        )
+    if not is_current_release_bound_drill(current):
+        return _fail("not_current_release_bound_controlled_drill", transaction_id=transaction_id)
+    if str(current.get("origin") or "") != CONTROLLED_DRILL_ORIGIN:
+        return _fail("origin_not_controlled_drill", transaction_id=transaction_id)
+    if str(current.get("detector") or "") != CONTROLLED_DRILL_DETECTOR:
+        return _fail("detector_not_controlled_drill", transaction_id=transaction_id)
+
+    base_commit = str(current.get("base_commit") or current.get("deployed_commit") or "").strip().lower()
+    scope_payload = current.get("payload") if isinstance(current.get("payload"), Mapping) else {}
+    scope = scope_payload.get("scope") if isinstance(scope_payload.get("scope"), Mapping) else {}
+    # Fall back to top-level scope fields when payload nesting differs.
+    if not scope:
+        scope = {
+            key: current.get(key)
+            for key in ("tenant_id", "agent_id", "workspace_id", "user_id")
+            if current.get(key)
+        }
+    scope_ref = _scope_ref(scope)
+    official_receipt = official_current_release_deployment_digest(
+        runtime, scope_ref, expected_commit=base_commit
+    )
+    if official_receipt.get("ok") is not True:
+        return _fail(
+            str(official_receipt.get("reason") or "current_release_receipt_unverified"),
+            transaction_id=transaction_id,
+        )
+    deployment_digest = str(official_receipt.get("digest") or "")
+    observation = sample_code_evolution_observation(runtime, transaction=current)
+    if observation.get("ok") is False or observation.get("health_ok") is not True:
+        return _fail(
+            str(observation.get("reason") or "observation_not_valid"),
+            transaction_id=transaction_id,
+            observation=observation,
+        )
+    observation_digest = digest_json(observation)
+    authorization_digest = str(current.get("authorization_digest") or "")
+    policy_digest = str(current.get("policy_digest") or "")
+    incident_digest = str(current.get("incident_digest") or "")
+    implementation_digest = str(current.get("implementation_digest") or "")
+    incident_id = str(current.get("incident_id") or "")
+    receipt_payload = {
+        "qualification_basis": "controlled_drill",
+        "bounded_verification": True,
+        "current_release_bound": True,
+        "organic_incident": False,
+        "candidate_pushed_and_deployed": False,
+        "observation_valid": True,
+        "deployment_receipt_digest": str(observation.get("deployment_receipt_digest") or deployment_digest),
+        "origin": CONTROLLED_DRILL_ORIGIN,
+        "detector": CONTROLLED_DRILL_DETECTOR,
+    }
+    receipt_body = {
+        "outcome": "succeeded_sedimented",
+        "incident_digest": incident_digest,
+        "provider_digest": implementation_digest,
+        "policy_digest": policy_digest,
+        "authorization_digest": authorization_digest,
+        "base_commit": base_commit,
+        "candidate_commit": base_commit,
+        "deployed_commit": base_commit,
+        "observation_digest": observation_digest,
+        "evidence_digest": digest_json(
+            {
+                "qualification_basis": "controlled_drill",
+                "transaction_id": transaction_id,
+                "observation_digest": observation_digest,
+                "policy_digest": policy_digest,
+            }
+        ),
+        "payload": receipt_payload,
+        "created_at": utc_now(),
+    }
+    try:
+        fresh = manager.store.get_transaction(transaction_id) or current
+        terminal = manager.store.add_terminal_receipt(
+            transaction_id,
+            receipt_body,
+            terminal_state="SUCCEEDED_SEDIMENTED",
+            expected_state="OBSERVING",
+            expected_state_version=int(fresh["state_version"]),
+        )
+    except Exception as exc:
+        return _fail(
+            f"controlled_drill_sediment_failed:{type(exc).__name__}",
+            transaction_id=transaction_id,
+            detail=str(exc)[:400],
+        )
+    return {
+        "ok": True,
+        "status": "succeeded_sedimented",
+        "qualification_basis": "controlled_drill",
+        "origin": CONTROLLED_DRILL_ORIGIN,
+        "detector": CONTROLLED_DRILL_DETECTOR,
+        "organic_incident": False,
+        "bounded_verification": True,
+        "current_release_bound": True,
+        "resumed": True,
+        "repair_complete": True,
+        "terminal": True,
+        "transaction_id": transaction_id,
+        "incident_id": incident_id,
+        "incident_digest": incident_digest,
+        "terminal_receipt_digest": terminal.get("receipt_digest"),
+        "observation_digest": observation_digest,
+        "policy_digest": policy_digest,
+        "authorization_digest": authorization_digest,
+        "base_commit": base_commit,
+        "candidate_commit": base_commit,
+        "deployed_commit": base_commit,
+        "deployment_receipt_digest": receipt_payload["deployment_receipt_digest"],
+        "deployment_receipt_id": official_receipt.get("receipt_id") or "",
+        "outcome": "succeeded_sedimented",
+    }
+
+
+
+
 __all__ = [
     "INCIDENT_CLASS",
     "OWNER_ID",
     "is_current_release_bound_drill",
+    "complete_observing_controlled_drill",
     "official_current_release_deployment_digest",
     "run_controlled_verification_evolution",
 ]

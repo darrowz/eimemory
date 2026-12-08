@@ -1099,6 +1099,21 @@ def resume_code_evolution_transactions(
             reports.append({"transaction_id": transaction_id, "status": "no_external_intent", "state": state})
             continue
         if state == "OBSERVING":
+            from eimemory.governance.evolution.controlled_verification_evolution import (
+                complete_observing_controlled_drill,
+                is_current_release_bound_drill,
+            )
+
+            if is_current_release_bound_drill(transaction):
+                reports.append(
+                    complete_observing_controlled_drill(
+                        runtime,
+                        transaction=transaction,
+                        transaction_id=transaction_id,
+                        owner_id=run_owner_id,
+                    )
+                )
+                continue
             from eimemory.governance.evolution.code_evolution_effects import sample_code_evolution_observation
 
             sample = sample_code_evolution_observation(runtime, transaction=transaction)

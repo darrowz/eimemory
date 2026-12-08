@@ -259,3 +259,120 @@ def test_resumable_verified_drill_requires_verified_unconsumed_state(tmp_path) -
     assert _resumable_verified_drill(existing, manager=_Manager(), policy_path=tmp_path / "missing.json") is None
     existing["authorization_digest"] = "b" * 64
     assert _resumable_verified_drill(existing, manager=_Manager(), policy_path=tmp_path / "missing.json") is None
+
+
+def test_complete_observing_controlled_drill_sediments_without_candidate_push(tmp_path, monkeypatch):
+    from contextlib import closing
+    from types import SimpleNamespace
+
+    from eimemory.contracts.code_incident_provenance import (
+        CONTROLLED_DRILL_DETECTOR,
+        CONTROLLED_DRILL_ORIGIN,
+    )
+    from eimemory.governance.evolution.controlled_verification_evolution import (
+        complete_observing_controlled_drill,
+    )
+    from eimemory.governance.evolution.code_evolution_transaction import CodeEvolutionTransactionManager
+    from eimemory.storage.runtime_store import RuntimeStore
+
+    commit = "5" * 40
+    receipt = "6" * 64
+    with closing(RuntimeStore(tmp_path / "runtime")) as store:
+        manager = CodeEvolutionTransactionManager(store, owner_id="observe-complete-test")
+        manager.create_detected(
+            {
+                "transaction_id": "observing-controlled-drill",
+                "idempotency_key": "idem-observing-controlled-drill",
+                "scope": {
+                    "tenant_id": "tenant",
+                    "agent_id": "agent",
+                    "workspace_id": "workspace",
+                    "user_id": "user",
+                },
+                "incident": {
+                    "incident_id": f"controlled-verification:{commit}",
+                    "incident_class": "l5.control_plane_wiring",
+                },
+                "repository": {
+                    "root": "/repo",
+                    "remote": "origin",
+                    "ref": "master",
+                    "base_commit": commit,
+                },
+                "origin": CONTROLLED_DRILL_ORIGIN,
+                "detector": CONTROLLED_DRILL_DETECTOR,
+                "known_before_detection": False,
+                "prior_user_reported": False,
+                "manual_bootstrap": False,
+                "payload": {
+                    "bounded_verification": True,
+                    "current_release_bound": True,
+                    "qualification_basis": "controlled_drill",
+                    "scope": {
+                        "tenant_id": "tenant",
+                        "agent_id": "agent",
+                        "workspace_id": "workspace",
+                        "user_id": "user",
+                    },
+                },
+            }
+        )
+        for state in (
+            "DIAGNOSED",
+            "PROVIDER_RESOLVED",
+            "PATCH_PROPOSED",
+            "PATCH_VALIDATED",
+            "CANDIDATE_MATERIALIZED",
+            "FOCUSED_VERIFIED",
+            "REGRESSION_VERIFIED",
+            "FULL_SUITE_VERIFIED",
+            "POLICY_AUTHORIZED",
+            "COMMIT_INTENT",
+            "COMMITTED",
+            "PUSH_INTENT",
+            "PUSHED",
+            "DEPLOY_INTENT",
+            "DEPLOYED_VERIFIED",
+            "HEALTHY",
+            "OBSERVING",
+        ):
+            manager.transition("observing-controlled-drill", state)
+        manager.update_metadata(
+            "observing-controlled-drill",
+            updates={
+                "authorization_digest": "a" * 64,
+                "policy_digest": "b" * 64,
+                "candidate_commit": commit,
+                "deployed_commit": commit,
+            },
+        )
+        monkeypatch.setattr(
+            "eimemory.governance.evolution.controlled_verification_evolution.official_current_release_deployment_digest",
+            lambda *args, **kwargs: {"ok": True, "digest": receipt, "receipt_id": "rec_test"},
+        )
+        monkeypatch.setattr(
+            "eimemory.governance.evolution.code_evolution_effects.sample_code_evolution_observation",
+            lambda *args, **kwargs: {
+                "ok": True,
+                "health_ok": True,
+                "deployment_receipt_digest": receipt,
+                "commit": commit,
+                "sample_key": "phase-0",
+            },
+        )
+        result = complete_observing_controlled_drill(
+            store,
+            transaction_id="observing-controlled-drill",
+            owner_id="observe-complete-test",
+        )
+        assert result["ok"] is True
+        assert result["status"] == "succeeded_sedimented"
+        row = manager.store.get_transaction("observing-controlled-drill")
+        assert int(row.get("terminal") or 0) == 1
+        assert row["current_state"] == "SUCCEEDED_SEDIMENTED"
+        terminal = manager.store.get_terminal_receipt("observing-controlled-drill")
+        assert terminal["outcome"] == "succeeded_sedimented"
+        payload = terminal.get("payload") if isinstance(terminal.get("payload"), dict) else {}
+        nested = payload.get("payload") if isinstance(payload.get("payload"), dict) else payload
+        assert nested.get("candidate_pushed_and_deployed") is False
+        assert nested.get("current_release_bound") is True
