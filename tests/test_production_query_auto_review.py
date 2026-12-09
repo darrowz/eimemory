@@ -791,3 +791,28 @@ def test_blind_confirmation_maps_same_candidate_after_reverse(runtime, monkeypat
     if agree:
         accepted = runtime.store.get_by_id(report['accepted_record_ids'][0], scope=record.scope)
         assert [l['record_ref'] for l in accepted.content['case']['labels']] == [record.record_id]
+
+
+def test_confirmed_relevance_is_kept_when_keyword_features_are_low_signal():
+    from eimemory.evaluation.production_query_auto_review import (
+        _confirmed_relevance_blocked_only_by_features,
+    )
+
+    confirmed = {
+        "labels": [{"record_ref": "mem_a", "grade": 2}],
+        "semantic_quality": {
+            "status": "evaluated",
+            "verdict": "relevant",
+            "unanswered": False,
+            "confirmed_refs": ["mem_a"],
+        },
+    }
+    assert _confirmed_relevance_blocked_only_by_features(confirmed, "query_features_low_signal")
+    assert not _confirmed_relevance_blocked_only_by_features(confirmed, "session_deduped_prior_delivery")
+    no_confirm = {
+        **confirmed,
+        "semantic_quality": {**confirmed["semantic_quality"], "confirmed_refs": []},
+    }
+    assert not _confirmed_relevance_blocked_only_by_features(no_confirm, "query_features_low_signal")
+    no_label = {**confirmed, "labels": []}
+    assert not _confirmed_relevance_blocked_only_by_features(no_label, "query_features_low_signal")

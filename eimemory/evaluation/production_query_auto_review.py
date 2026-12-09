@@ -438,6 +438,32 @@ def _structural_close_reason(reasons: list[str]) -> str:
     return ""
 
 
+
+def _confirmed_relevance_blocked_only_by_features(assessment: dict[str, Any], close_reason: str) -> bool:
+    """Keyword features are a dataset representation, not a relevance judgment.
+
+    A delivered case can already have semantic relevant + answered + independent
+    confirmation, then be closed because the redacted keyword set has fewer than
+    two informative terms. That must not erase the business judgment. It still
+    does not create a ranking-dataset label.
+    """
+    if close_reason != "query_features_low_signal":
+        return False
+    if not assessment.get("labels"):
+        return False
+    semantic = assessment.get("semantic_quality")
+    if not isinstance(semantic, dict):
+        return False
+    confirmed = semantic.get("confirmed_refs")
+    return (
+        semantic.get("status") == "evaluated"
+        and semantic.get("verdict") == "relevant"
+        and semantic.get("unanswered") is False
+        and isinstance(confirmed, list)
+        and len(confirmed) > 0
+    )
+
+
 def _write_not_evaluable_receipt(
     runtime: Any, *, scope: ScopeRef, source_id: str, pending: RecordEnvelope,
     assessment: dict[str, Any], close_reason: str,
@@ -468,6 +494,13 @@ def _write_not_evaluable_receipt(
     }
     if not _structural_close_reason(assessment["reasons"]):
         body["disposition"] = "closed_without_label"
+    if _confirmed_relevance_blocked_only_by_features(assessment, close_reason):
+        # Keep the dataset closure. Record the separate business judgment that
+        # delivery was semantically relevant and independently confirmed.
+        body["business_judgment"] = "relevance_confirmed"
+        body["answer_quality"] = "relevant"
+        body["dataset_eligible"] = False
+        body["dataset_ineligible_reason"] = "query_features_low_signal"
     record_id = "pret_" + _stable_digest(body)[:32]
     if runtime.store.get_by_id(record_id, scope=scope) is not None:
         return record_id

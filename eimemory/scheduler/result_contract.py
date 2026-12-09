@@ -1332,6 +1332,13 @@ def nightly_result_diagnostics(report: dict, steps: list[dict]) -> dict:
         "recall_quality_acceptance_basis": "historical_business_memory_controlled" if historical_accepted
             else "natural_production_queries" if natural_accepted else "not_accepted",
         "natural_recall_quality_accepted": natural_accepted,
+        "memory_business_conclusion": {
+            "separate_from_evolution_machine": True,
+            "evolution_machine_complete": native_l5.get("product_l5_complete") is True,
+            "natural_recall_quality_accepted": natural_accepted,
+            "status": "accepted" if natural_accepted else "not_accepted",
+            "basis": "natural_production_queries",
+        },
         "controlled_production_acceptance": controlled,
         "production_operational_accepted": execution_ok and controlled["accepted"],
         "production_acceptance_basis": "controlled_existing_memory"

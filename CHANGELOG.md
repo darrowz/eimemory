@@ -1,3 +1,9 @@
+## [1.15.115]
+
+### Fixed
+- A natural-recall case that already has delivered memories, a semantic `relevant` verdict, an answered confirmation, and auto-review labels is no longer recorded as having no business judgment merely because redacted keyword features are low-signal. The terminal receipt keeps `closed_without_label` for dataset eligibility and adds `business_judgment=relevance_confirmed`, `answer_quality=relevant`, and `dataset_eligible=false`. This does not write an accepted dataset label, lower the label-count threshold, or treat injection as usefulness.
+- Nightly diagnostics add `memory_business_conclusion`, separate from evolution-machine `product_l5_complete`. The memory-business status follows natural recall acceptance only. See `docs/releases/v1.15.115.md`.
+
 ## [1.15.114]
 
 ### Fixed
