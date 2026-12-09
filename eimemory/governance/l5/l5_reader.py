@@ -31,6 +31,30 @@ class L5ReaderError(ValueError):
     """A requested L5 reader mode is malformed or lacks its profile."""
 
 
+
+def _terminal_receipt_qualification_facts(terminal_receipt: Mapping[str, Any] | None) -> dict[str, Any]:
+    """Read qualification facts from organic or nested controlled-drill receipts.
+
+    ``get_terminal_receipt`` returns the full receipt body under ``payload``.
+    Organic sedimentation stores ``observation_valid`` / deployment digests at
+    that top level. Controlled-drill writers historically nested the same facts
+    one level deeper under ``payload.payload``. Prefer nested values when
+    present so already-written drill receipts remain readable without rewrite.
+    """
+
+    outer = (
+        terminal_receipt.get("payload")
+        if isinstance(terminal_receipt, Mapping) and isinstance(terminal_receipt.get("payload"), Mapping)
+        else {}
+    )
+    nested = outer.get("payload") if isinstance(outer.get("payload"), Mapping) else {}
+    facts = dict(outer)
+    for key, value in nested.items():
+        # Nested controlled-drill tags are authoritative for shared keys.
+        facts[key] = value
+    return facts
+
+
 def _resolve_repo_root(repo_root: str | Path | None) -> str:
     if repo_root is not None and str(repo_root).strip():
         return str(repo_root)
@@ -690,7 +714,7 @@ def _code_evolution_evidence(
                     **{key:active[key] for key in ('tenant_id','agent_id','workspace_id','user_id')})
         if latest is not None:
             receipt = ledger.get_terminal_receipt(str(latest.get("transaction_id") or "")) or {}
-            receipt_payload = receipt.get("payload") if isinstance(receipt.get("payload"), Mapping) else {}
+            receipt_payload = _terminal_receipt_qualification_facts(receipt)
             evidence_error = _qualifying_ledger_evidence_error(
                 ledger,
                 transaction_row=latest,
@@ -1221,7 +1245,7 @@ def _controlled_drill_bounded_verification(
 
     from eimemory.contracts.code_incident_provenance import is_controlled_drill
 
-    payload = terminal_receipt.get("payload") if isinstance(terminal_receipt.get("payload"), Mapping) else {}
+    payload = _terminal_receipt_qualification_facts(terminal_receipt)
     base = str(transaction_row.get("base_commit") or "").strip().lower()
     candidate = str(transaction_row.get("candidate_commit") or "").strip().lower()
     deployed = str(transaction_row.get("deployed_commit") or "").strip().lower()
@@ -1313,7 +1337,7 @@ def _qualifying_ledger_evidence_error(
             if (dict(runtime_scope) if isinstance(runtime_scope, Mapping) else
                     {key:getattr(runtime_scope,key) for key in owner}) != authority['provider_scope']:
                 return 'terminal_provider_authority_scope_mismatch'
-            if terminal_receipt.get('payload', {}).get('capability_authority') != authority:
+            if _terminal_receipt_qualification_facts(terminal_receipt).get('capability_authority') != authority:
                 return 'terminal_provider_authority_receipt_mismatch'
     except (TypeError, ValueError, KeyError, RuntimeError):
         return 'terminal_provider_authority_unverified'
@@ -1346,7 +1370,7 @@ def _qualifying_ledger_evidence_error(
         value = str(transaction_row.get(field) or "").strip().lower()
         if len(value) != 40 or any(char not in "0123456789abcdef" for char in value):
             return f"terminal_{field}_invalid"
-    receipt_payload = terminal_receipt.get("payload") if isinstance(terminal_receipt.get("payload"), Mapping) else {}
+    receipt_payload = _terminal_receipt_qualification_facts(terminal_receipt)
     if (
         terminal_receipt.get("incident_digest") != transaction_row.get("incident_digest")
         or terminal_receipt.get("provider_digest") != transaction_row.get("implementation_digest")

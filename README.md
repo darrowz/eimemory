@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.110" src="https://img.shields.io/badge/version-1.15.110-blue">
+  <img alt="Package version 1.15.111" src="https://img.shields.io/badge/version-1.15.111-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,9 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.110, source package)
+## Current package status (1.15.111, source package)
 
-The [1.15.110 release notes](docs/releases/v1.15.110.md) keep the controlled-drill detector inside observation provenance so L5 observation semantics do not invent a false `incident_not_system_originated` gap. The [1.15.109 release notes](docs/releases/v1.15.109.md) still cover sedimenting OBSERVING current-release-bound drills on resume. A drill stays tagged `origin=controlled_drill` and is never rewritten as an organic `system_detector` incident. These changes do not invent catalog or recall passes, treat smoke as judged quality, or lower organic-incident thresholds.
+The [1.15.111 release notes](docs/releases/v1.15.111.md) teach the L5 reader to read nested controlled-drill terminal-receipt qualification facts (`observation_valid`, `deployment_receipt_digest`, bounded-verification tags) that were previously stored under `payload.payload`, and flatten new drill receipts to the same top-level shape as organic sedimentation. Without that, a real `succeeded_sedimented` current-release drill stayed `transaction_evidence_unverified` / `observation_not_valid` even with a bound terminal receipt. These changes do not invent catalog or recall passes, treat smoke as judged quality, or lower organic-incident thresholds.
 
 
 The [1.15.99 release notes](docs/releases/v1.15.99.md) stop official learn-watch and code-evolution grant admission from treating a temporarily non-active `code.implementation` definition as a missing `code.implementation.exact` Profile. The exact Profile and `l5.default` are unchanged; official incubation now runs before code evolution in the same nightly. These changes do not invent catalog or recall passes, treat smoke as judged quality, lower thresholds, or certify product L5 completion.

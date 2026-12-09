@@ -285,6 +285,9 @@ def _authorize_observe_and_sediment(
             "origin": CONTROLLED_DRILL_ORIGIN,
             "detector": CONTROLLED_DRILL_DETECTOR,
         }
+        # Qualification facts sit at receipt top-level like organic sedimentation
+        # so L5 readers do not depend on a nested payload envelope. Keep the
+        # nested copy for older resume/tests that still unwrap payload.payload.
         receipt_body = {
             "outcome": "succeeded_sedimented",
             "incident_digest": incident_digest,
@@ -303,6 +306,7 @@ def _authorize_observe_and_sediment(
                     "policy_digest": policy_digest,
                 }
             ),
+            **receipt_payload,
             "payload": receipt_payload,
         }
         current = manager.store.get_transaction(transaction_id)
@@ -930,6 +934,9 @@ def complete_observing_controlled_drill(
         "origin": CONTROLLED_DRILL_ORIGIN,
         "detector": CONTROLLED_DRILL_DETECTOR,
     }
+    # Qualification facts sit at receipt top-level like organic sedimentation
+    # so L5 readers do not depend on a nested payload envelope. Keep the
+    # nested copy for older resume/tests that still unwrap payload.payload.
     receipt_body = {
         "outcome": "succeeded_sedimented",
         "incident_digest": incident_digest,
@@ -948,6 +955,7 @@ def complete_observing_controlled_drill(
                 "policy_digest": policy_digest,
             }
         ),
+        **receipt_payload,
         "payload": receipt_payload,
         "created_at": utc_now(),
     }

@@ -132,6 +132,25 @@ def test_bounded_verification_evidence_helper_requires_receipt_tags() -> None:
     }
     assert _controlled_drill_bounded_verification(row, receipt) is True
 
+    # Live controlled-drill terminal receipts historically nested the same tags
+    # under payload.payload; the reader must still recognize that shape.
+    nested_receipt = {
+        "base_commit": "a" * 40,
+        "candidate_commit": "a" * 40,
+        "payload": {
+            "outcome": "succeeded_sedimented",
+            "payload": {
+                "qualification_basis": "controlled_drill",
+                "bounded_verification": True,
+                "current_release_bound": True,
+                "observation_valid": True,
+                "deployment_receipt_digest": "c" * 64,
+                "candidate_pushed_and_deployed": False,
+            },
+        },
+    }
+    assert _controlled_drill_bounded_verification(row, nested_receipt) is True
+
 
 def test_controlled_verification_plan_is_bounded_and_registered() -> None:
     plan = protected_test_plan(CONTROLLED_VERIFICATION_TEST_PLAN_ID)
@@ -376,3 +395,40 @@ def test_complete_observing_controlled_drill_sediments_without_candidate_push(tm
         nested = payload.get("payload") if isinstance(payload.get("payload"), dict) else payload
         assert nested.get("candidate_pushed_and_deployed") is False
         assert nested.get("current_release_bound") is True
+        # New receipts also expose qualification facts at the receipt top-level.
+        assert payload.get("observation_valid") is True
+        assert payload.get("deployment_receipt_digest") == receipt
+        assert payload.get("candidate_pushed_and_deployed") is False
+
+
+def test_terminal_receipt_qualification_facts_reads_nested_controlled_drill_payload() -> None:
+    from eimemory.governance.l5.l5_reader import (
+        _qualifying_ledger_evidence_error,
+        _terminal_receipt_qualification_facts,
+    )
+
+    nested = {
+        "qualification_basis": "controlled_drill",
+        "bounded_verification": True,
+        "current_release_bound": True,
+        "observation_valid": True,
+        "deployment_receipt_digest": "d" * 64,
+        "candidate_pushed_and_deployed": False,
+    }
+    receipt = {
+        "transaction_id": "tx-nested",
+        "outcome": "succeeded_sedimented",
+        "observation_digest": "e" * 64,
+        "payload": {
+            "outcome": "succeeded_sedimented",
+            "observation_digest": "e" * 64,
+            "payload": nested,
+        },
+    }
+    facts = _terminal_receipt_qualification_facts(receipt)
+    assert facts["observation_valid"] is True
+    assert facts["deployment_receipt_digest"] == "d" * 64
+    assert facts["qualification_basis"] == "controlled_drill"
+    # Flat organic shape still wins when nested tags are absent.
+    flat = {"payload": {"observation_valid": True, "deployment_receipt_digest": "f" * 64}}
+    assert _terminal_receipt_qualification_facts(flat)["deployment_receipt_digest"] == "f" * 64

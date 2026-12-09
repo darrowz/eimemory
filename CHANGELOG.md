@@ -1,3 +1,8 @@
+## [1.15.111]
+
+- L5 ledger evidence now reads nested controlled-drill terminal-receipt qualification facts (`observation_valid`, `deployment_receipt_digest`, bounded-verification tags) from `payload.payload`, matching the shape already written by current-release-bound drills. New drill receipts also flatten those facts to the receipt top-level like organic sedimentation, so future readers do not depend on the nested envelope.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.111.md`.
+
 ## [1.15.110]
 
 - Observation provenance now retains `detector`, so `qualifying_origin` recognizes current-release-bound controlled drills during L5 observation semantics. Without the detector, every drill falsely expected `incident_not_system_originated` and failed `gaps_incident_specific` even when lineage and the five pending gaps were correct.
