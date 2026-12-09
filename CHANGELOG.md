@@ -1,6 +1,7 @@
 ## [1.15.112]
 
 ### Fixed
+- Hermes plugin.yaml stamps for `eimemory` / `eimemory_hook` aligned to 1.15.112 (deploy gate).
 - Native L5 assessment: `terminal_transaction_lineage_mismatch` on an otherwise qualifying prior-release terminal is an evidence wait (incomplete / awaiting current-release drill), not `evidence_failed` / blocked wiring. Prevents post-deploy deadlock where repairable `l5.control_plane_wiring` blocked controlled drills.
 - These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.112.md`.
 
