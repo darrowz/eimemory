@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.113" src="https://img.shields.io/badge/version-1.15.113-blue">
+  <img alt="Package version 1.15.114" src="https://img.shields.io/badge/version-1.15.114-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,9 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.113, source package)
+## Current package status (1.15.114, source package)
 
-The [1.15.113 release notes](docs/releases/v1.15.113.md) treat a prior-release controlled-drill terminal that fails only current-release lineage binding as an L5 evidence wait (need a new current-release drill), not as adverse wiring. That stops nightly from inventing a repairable `l5.control_plane_wiring` organic incident that blocked the very drill required to clear `terminal_transaction_lineage_mismatch`. Product gaps and natural-recall thresholds are unchanged.
+The [1.15.114 release notes](docs/releases/v1.15.114.md) treat a prior-release controlled-drill terminal that fails only current-release lineage binding as an L5 evidence wait (need a new current-release drill), not as adverse wiring. That stops nightly from inventing a repairable `l5.control_plane_wiring` organic incident that blocked the very drill required to clear `terminal_transaction_lineage_mismatch`. Product gaps and natural-recall thresholds are unchanged.
 
 The [1.15.111 release notes](docs/releases/v1.15.111.md) teach the L5 reader to read nested controlled-drill terminal-receipt qualification facts (`observation_valid`, `deployment_receipt_digest`, bounded-verification tags) that were previously stored under `payload.payload`, and flatten new drill receipts to the same top-level shape as organic sedimentation. Without that, a real `succeeded_sedimented` current-release drill stayed `transaction_evidence_unverified` / `observation_not_valid` even with a bound terminal receipt. These changes do not invent catalog or recall passes, treat smoke as judged quality, or lower organic-incident thresholds.
 

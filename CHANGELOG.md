@@ -1,3 +1,8 @@
+## [1.15.114]
+
+### Fixed
+- Controlled-drill L5 observation no longer deadlocks after a hashed `code.implementation` binding change: when the only raw control-plane gap is `projected_maturity_below_profile_requirement` (maturity still `evaluated` below profile `reliable`) for the drill's own binding, observation may proceed once provider/catalog/advertisement and lineage are healthy. Product L5 completion is unchanged and still requires reliable maturity plus a sedimented terminal. See `docs/releases/v1.15.114.md`.
+
 ## [1.15.113]
 
 ### Fixed

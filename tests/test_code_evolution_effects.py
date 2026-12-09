@@ -877,6 +877,63 @@ def test_l5_observation_semantics_accept_only_incident_specific_pending_gap() ->
     assert rejected_measure["checks"]["gaps_incident_specific"] is False
 
 
+
+def test_controlled_drill_observation_allows_maturity_pending_control_plane() -> None:
+    """New binding maturity lag must not deadlock a current-release drill."""
+
+    report = _pending_observation_report()
+    gaps = [*report["gaps"], "raw_control_plane_not_ready"]
+    report = {
+        **report,
+        "control_plane_ok": False,
+        "control_plane_status": "degraded",
+        "axes": {**report["axes"], "capability_ready": False},
+        "gaps": gaps,
+        "code_evolution": {**report["code_evolution"], "gaps": gaps},
+        "assessment": {
+            "ok": False,
+            "status": "degraded",
+            "gaps": [{
+                "capability_id": "code.implementation",
+                "capability_revision_id": "code.implementation:v2",
+                "provider_binding_id": "binding.hermes.code-implementation." + ("a" * 64),
+                "reason": "projected_maturity_below_profile_requirement",
+                "required_maturity": "reliable",
+                "actual_maturity": "evaluated",
+            }],
+        },
+    }
+    transaction = _observation_transaction(
+        origin="controlled_drill",
+        detector="eimemory.controlled_verification_evolution.v1",
+        capability_id="code.implementation",
+        revision_id="code.implementation:v2",
+        binding_id="binding.hermes.code-implementation." + ("a" * 64),
+    )
+    report["transaction_evidence"].update(transaction)
+    accepted, measure = _l5_observation_semantics(report, transaction)
+    assert accepted is True
+    assert measure["checks"]["control_plane"] is True
+    assert measure["checks"]["gaps_incident_specific"] is True
+
+    # Unrelated control-plane failure still rejects.
+    bad = {
+        **report,
+        "assessment": {
+            "ok": False,
+            "status": "degraded",
+            "gaps": [{
+                "capability_id": "code.implementation",
+                "capability_revision_id": "code.implementation:v2",
+                "provider_binding_id": transaction["binding_id"],
+                "reason": "no_observation_evidence",
+            }],
+        },
+    }
+    rejected, rejected_measure = _l5_observation_semantics(bad, transaction)
+    assert rejected is False
+    assert rejected_measure["checks"]["gaps_incident_specific"] is False
+
 @pytest.mark.parametrize("axis,declared,expected", [
     ("neutral", {"ok": None, "required": False, "blocking": False}, True),
     ("neutral", {}, False),

@@ -1444,6 +1444,50 @@ def _observation_provenance(value: Mapping[str, Any]) -> dict[str, Any] | None:
     return result
 
 
+
+def _controlled_drill_maturity_pending(
+    report: Mapping[str, Any],
+    transaction: Mapping[str, Any],
+) -> bool:
+    """True when control-plane degradation is only new-binding maturity lag.
+
+    Changing a hashed code.implementation source mints a new binding. Catalog
+    incubation can revalidate that binding while projected maturity is still
+    ``evaluated`` (below the profile ``reliable`` gate). Product L5 correctly
+    stays incomplete, but a current-release controlled drill must still be
+    allowed to observe provider/catalog/lineage health; otherwise binding
+    churn deadlocks observation on ``raw_control_plane_not_ready``.
+    """
+
+    if str(transaction.get("origin") or "") != "controlled_drill":
+        return False
+    if str(transaction.get("capability_id") or "") != "code.implementation":
+        return False
+    assessment = report.get("assessment") if isinstance(report.get("assessment"), Mapping) else {}
+    gaps = assessment.get("gaps")
+    if not isinstance(gaps, list) or not gaps:
+        return False
+    binding = str(transaction.get("binding_id") or "")
+    for item in gaps:
+        if not isinstance(item, Mapping):
+            return False
+        if item.get("reason") != "projected_maturity_below_profile_requirement":
+            return False
+        if item.get("capability_id") != "code.implementation":
+            return False
+        if item.get("capability_revision_id") not in (None, "", "code.implementation:v2"):
+            if item.get("capability_revision_id") != transaction.get("revision_id"):
+                return False
+        provider_binding = str(item.get("provider_binding_id") or "")
+        if binding and provider_binding and provider_binding != binding:
+            return False
+        if item.get("required_maturity") != "reliable":
+            return False
+        if str(item.get("actual_maturity") or "") not in {"evaluated", "discovered", "proposed"}:
+            return False
+    return True
+
+
 def _l5_observation_semantics(
     report: Mapping[str, Any],
     transaction: Mapping[str, Any],
@@ -1481,6 +1525,12 @@ def _l5_observation_semantics(
         "nonterminal_transaction_exists",
         "observation_not_valid",
     }
+    maturity_pending = _controlled_drill_maturity_pending(report, transaction)
+    if maturity_pending:
+        # Observation credit only; product completion still requires reliable
+        # maturity and a sedimented terminal.
+        allowed_gaps = set(allowed_gaps)
+        allowed_gaps.add("raw_control_plane_not_ready")
     provenance = _observation_provenance(transaction)
     reported_provenance = _observation_provenance(evidence)
     effective_provenance = provenance
@@ -1551,11 +1601,22 @@ def _l5_observation_semantics(
         and report.get("product_l5_complete") is False
         and report.get("completion_status") == "incomplete"
         and report.get("status") == "incomplete",
-        "control_plane": report.get("control_plane_ok") is True
-        and report.get("control_plane_status") == "ready"
-        and axes.get("capability_ready") is True
-        and axes.get("adapter_ready") is True
-        and deployment_axis_acceptable,
+        "control_plane": (
+            report.get("control_plane_ok") is True
+            and report.get("control_plane_status") == "ready"
+            and axes.get("capability_ready") is True
+            and axes.get("adapter_ready") is True
+            and deployment_axis_acceptable
+        ) or (
+            # Binding-churn drills: provider/catalog/lineage already prove the
+            # live path; maturity lag alone must not deadlock observation.
+            maturity_pending
+            and axes.get("adapter_ready") is True
+            and deployment_axis_acceptable
+            and code.get("provider_ready") is True
+            and code.get("catalog_ready") is True
+            and code.get("advertisement_fresh") is True
+        ),
         "provider_catalog": code.get("provider_ready") is True
         and code.get("catalog_ready") is True
         and code.get("advertisement_fresh") is True,
