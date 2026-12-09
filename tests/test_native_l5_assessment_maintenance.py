@@ -214,6 +214,7 @@ def test_qualifying_terminal_state_mismatch_still_blocks(producer):
 
 def test_terminal_lineage_binding_failure_agrees_in_product_archive_and_nightly(producer):
     from eimemory.governance.l5.l5_product_completion import build_product_completion
+    from eimemory.scheduler.result_contract import nightly_result_diagnostics
 
     transaction = {
         "transaction_id": "terminal-from-other-release", "terminal_receipt_digest": "c" * 64,
@@ -231,14 +232,22 @@ def test_terminal_lineage_binding_failure_agrees_in_product_archive_and_nightly(
     assert not product["product_l5_complete"]
     producer.value.update(product, transaction_evidence=transaction)
     result = native.run_native_l5_assessment(producer, scope=asdict(SCOPE))
-    assert result["execution_ok"] and result["archive_verified"] and result["evidence_failed"]
-    assert result["status"] == "blocked" and not result["awaiting_evidence"]
+    # Prior-release terminal proof rejected only for lineage is product-incomplete
+    # evidence (need a current-release drill), not adverse wiring that blocks nightly
+    # or invents a repairable organic incident.
+    assert result["execution_ok"] and result["archive_verified"] and not result["evidence_failed"]
+    assert result["status"] == "incomplete" and result["awaiting_evidence"] is True
+    assert result["gaps"] == ["terminal_transaction_lineage_mismatch"]
     archived = producer.store.get_by_id(result["record_id"], scope=SCOPE, exact_scope=True)
     assert archived.content["envelope"]["gaps"] == ["terminal_transaction_lineage_mismatch"]
     assert archived.content["envelope"]["transaction_evidence"] == transaction
     steps = []
     _nightly_step(steps, "native_l5_assessment", lambda: result)
-    assert not steps[0]["ok"] and not _aggregate_nightly_ok({"native_l5_assessment": result}, steps)
+    assert steps[0]["ok"] and steps[0]["evaluation_status"] == "awaiting_evidence"
+    assert _aggregate_nightly_ok({"native_l5_assessment": result}, steps)
+    diagnostics = nightly_result_diagnostics({"native_l5_assessment": result}, steps)
+    assert diagnostics["l5_evidence_waits"] == ["native_l5_assessment"]
+    assert diagnostics["failed_steps"] == []
 
 
 @pytest.mark.parametrize("fault", ["scope", "legacy", "boolean", "missing_persistence", "invalid_digest",

@@ -1,3 +1,9 @@
+## [1.15.112]
+
+### Fixed
+- Native L5 assessment: `terminal_transaction_lineage_mismatch` on an otherwise qualifying prior-release terminal is an evidence wait (incomplete / awaiting current-release drill), not `evidence_failed` / blocked wiring. Prevents post-deploy deadlock where repairable `l5.control_plane_wiring` blocked controlled drills.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.112.md`.
+
 ## [1.15.111]
 
 - L5 ledger evidence now reads nested controlled-drill terminal-receipt qualification facts (`observation_valid`, `deployment_receipt_digest`, bounded-verification tags) from `payload.payload`, matching the shape already written by current-release-bound drills. New drill receipts also flatten those facts to the receipt top-level like organic sedimentation, so future readers do not depend on the nested envelope.

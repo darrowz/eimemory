@@ -103,9 +103,19 @@ def _negative_evidence(envelope: dict[str, Any]) -> bool:
             error == "terminal_state_outcome_mismatch"
             and outcome not in {"succeeded_sedimented", "rolled_back_healthy"}
         )
+        # A prior-release terminal proof that fails only current-release
+        # lineage binding is product-incomplete evidence, not adverse wiring.
+        # Treating it as evidence_failed creates a repairable
+        # l5.control_plane_wiring incident that blocks the controlled drill
+        # needed to mint a current-release terminal — a post-deploy deadlock.
+        # Keep the product gap; do not classify it as negative evidence.
         if (
             error
-            and error not in {"quality_repair_provenance_unproven", "quality_repair_release_unbound"}
+            and error not in {
+                "quality_repair_provenance_unproven",
+                "quality_repair_release_unbound",
+                "terminal_transaction_lineage_mismatch",
+            }
             and not non_qualifying_mismatch
         ):
             return True
