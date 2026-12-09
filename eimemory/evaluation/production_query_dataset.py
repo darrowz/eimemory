@@ -151,6 +151,51 @@ def resolve_bound_logical_scope(scope: dict[str, Any] | ScopeRef | None) -> tupl
     return payload, resolution
 
 
+
+_PERMANENT_CAPTURE_UNAVAILABLE = frozenset({
+    "scope_not_enabled",
+    "scope_policy_invalid",
+    "disabled",
+    "input_bounds_rejected",
+})
+
+
+def _pending_capture_gate(runtime: Any, *, decision_id: str) -> str:
+    """Return a skip reason when a decision cannot supply original query text."""
+
+    locked = getattr(runtime.store, "locked", None)
+    if not callable(locked):
+        return ""
+    with locked() as sqlite:
+        tables = {
+            str(row[0])
+            for row in sqlite.execute(
+                "SELECT name FROM sqlite_master WHERE type='table'"
+            ).fetchall()
+        }
+        if "proactive_query_capture_status" in tables:
+            row = sqlite.execute(
+                "SELECT payload FROM proactive_query_capture_status WHERE decision_id=?",
+                (decision_id,),
+            ).fetchone()
+            if row is not None:
+                try:
+                    payload = json.loads(row[0]) if isinstance(row[0], str) else row[0]
+                except (TypeError, ValueError, json.JSONDecodeError):
+                    payload = {}
+                status = str((payload or {}).get("status") or "")
+                if status in _PERMANENT_CAPTURE_UNAVAILABLE:
+                    return "capture_permanently_unavailable"
+        if "proactive_query_input_vault" in tables:
+            vault = sqlite.execute(
+                "SELECT 1 FROM proactive_query_input_vault WHERE decision_id=?",
+                (decision_id,),
+            ).fetchone()
+            if vault is None:
+                return "original_query_vault_missing"
+    return ""
+
+
 def collect_pending_production_queries(
     runtime: Any,
     *,
@@ -229,6 +274,15 @@ def collect_pending_production_queries(
         if not re.fullmatch(r"[0-9a-f]{64}", query_digest):
             skipped["query_digest_invalid"] = skipped.get("query_digest_invalid", 0) + 1
             continue
+        # When original-query capture is enabled, only promote decisions that
+        # actually vaulted private query text. Historical scope_not_enabled /
+        # scope_policy_invalid rows can never become auto-review accepts and
+        # previously flooded nightly with not_evaluable terminals.
+        if str(os.environ.get("EIMEMORY_CAPTURE_ORIGINAL_QUERY", "0") or "") == "1":
+            capture_gate = _pending_capture_gate(runtime, decision_id=str(decision_id))
+            if capture_gate:
+                skipped[capture_gate] = skipped.get(capture_gate, 0) + 1
+                continue
         exact_scope = ScopeRef.from_dict(resolve_channel_scope(channel, asdict(base)))
         refs: list[str] = []
         valid = True

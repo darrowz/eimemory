@@ -1012,7 +1012,9 @@ def test_native_policy_actual_socket_catalog_activation_profile_and_sqlite(nativ
         client = FixtureSocketClient
         monkeypatch.setattr(provider, 'CodeImplementationSocketClient', client)
         monkeypatch.setattr(bootstrap, 'CodeImplementationSocketClient', client)
-        monkeypatch.setattr(bootstrap, 'CODE_IMPLEMENTATION_SOCKET', str(socket_path))
+        monkeypatch.setattr(bootstrap, '_code_implementation_socket', lambda: str(socket_path))
+        monkeypatch.setattr(bootstrap, 'CODE_IMPLEMENTATION_SOCKET', lambda: str(socket_path))
+        monkeypatch.setenv('EIMEMORY_CODE_IMPLEMENTATION_SOCKET', str(socket_path))
         monkeypatch.setattr(catalog_module, 'CodeImplementationSocketClient', client)
         monkeypatch.setenv('EIMEMORY_HERMES_GATEWAY_PROCESS', '1')
         server = provider.CodeImplementationSocketServer(SimpleNamespace(llm=SimpleNamespace(complete_structured=complete)), socket_path=socket_path)

@@ -29,8 +29,41 @@ from eimemory.config.defaults import default_root
 
 
 CODE_IMPLEMENTATION_OWNER_SCHEMA = "code.implementation.owner.v1"
-DEFAULT_EIMEMORY_ROOT = default_root()
 EIMEMORY_ROOT_ENV = "EIMEMORY_ROOT"
+
+
+def _resolved_default_root() -> Path:
+    """Match load_settings(): env, then system settings.json, then home fallback."""
+    import json
+
+    env_root = str(os.environ.get(EIMEMORY_ROOT_ENV, "") or "").strip()
+    if env_root:
+        return Path(env_root)
+    candidates: list[Path] = []
+    config_path = str(os.environ.get("EIMEMORY_CONFIG_PATH", "") or "").strip()
+    config_dir = str(os.environ.get("EIMEMORY_CONFIG_DIR", "") or "").strip()
+    if config_path:
+        candidates.append(Path(config_path))
+    if config_dir:
+        candidates.append(Path(config_dir) / "settings.json")
+    candidates.append(Path(os.environ.get("EIMEMORY_SYSTEM_SETTINGS_PATH", "/etc/eimemory/settings.json")))
+    for settings_path in candidates:
+        try:
+            if not settings_path.is_file() or not os.access(settings_path, os.R_OK):
+                continue
+            payload = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, TypeError, ValueError, json.JSONDecodeError):
+            continue
+        if isinstance(payload, dict):
+            root = payload.get("root")
+            if isinstance(root, str) and root.strip():
+                return Path(root.strip())
+    return default_root()
+
+
+def DEFAULT_EIMEMORY_ROOT() -> Path:  # noqa: N802 — call-time root
+    return _resolved_default_root()
+
 ADVERTISEMENT_TTL_SECONDS = 3600
 CODE_IMPLEMENTATION_REFRESH_SERVICE = "eimemory-code-implementation-refresh.service"
 CODE_IMPLEMENTATION_REFRESH_TIMER = "eimemory-code-implementation-refresh.timer"
@@ -108,7 +141,7 @@ def authority_root(environ: Mapping[str, str] | None = None) -> Path:
     """Resolve the sole provider authority, with the production path as default."""
 
     source = os.environ if environ is None else environ
-    raw = str(source.get(EIMEMORY_ROOT_ENV) or DEFAULT_EIMEMORY_ROOT).strip()
+    raw = str(source.get(EIMEMORY_ROOT_ENV) or _resolved_default_root()).strip()
     candidate = Path(raw)
     if not candidate.is_absolute():
         raise CodeImplementationOwnerError("authority_root_must_be_absolute")

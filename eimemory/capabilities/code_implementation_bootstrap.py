@@ -38,11 +38,11 @@ CODE_IMPLEMENTATION_BOOTSTRAP_SCHEMA = "code.implementation.bootstrap.v2"
 CODE_IMPLEMENTATION_CREATED_AT = "2026-08-22T00:00:00Z"
 CODE_IMPLEMENTATION_ADAPTER_ID = "hermes.code-implementation"
 def _code_implementation_socket() -> str:
-    import os
-    from eimemory.config.defaults import default_root
-    return os.environ.get("EIMEMORY_CODE_IMPLEMENTATION_SOCKET", "").strip() or str(default_root() / "run" / "hermes-code-implementation.v2.sock")
+    from eimemory.adapters.hermes.code_implementation import resolve_code_implementation_socket_path
+    return str(resolve_code_implementation_socket_path())
 
-CODE_IMPLEMENTATION_SOCKET = _code_implementation_socket()
+def CODE_IMPLEMENTATION_SOCKET() -> str:  # noqa: N802 — call-time path, never import-frozen
+    return _code_implementation_socket()
 LEGACY_REVISION_ID = "code.implementation:v1"
 # Historical counter revisions this product once minted. Registration does not
 # consult this tuple: it retires whatever other revision is active. The stable
@@ -142,7 +142,7 @@ def code_implementation_binding(*, implementation_digest_value: str = "") -> Cap
         },
         environment_fingerprint={
             "implementation_digest": digest,
-            "socket_path": CODE_IMPLEMENTATION_SOCKET,
+            "socket_path": _code_implementation_socket(),
             "operation": OPERATION,
             "structured_completion": True,
         },

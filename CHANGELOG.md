@@ -1,3 +1,10 @@
+## [1.15.113]
+
+### Fixed
+- Code-implementation provider socket path is resolved at call time from `EIMEMORY_CODE_IMPLEMENTATION_SOCKET` / `EIMEMORY_HERMES_CODE_IMPLEMENTATION_SOCKET`, then `EIMEMORY_ROOT`, then `/etc/eimemory/settings.json` `root`, instead of an import-time `default_root()` freeze to `~/.openclaw/memory/eimemory`. Operator `learn l5-readiness` without copying systemd `Environment=EIMEMORY_ROOT` no longer fails closed on `socket_parent_missing` → cascading `provider_not_ready` / `advertisement_not_fresh` / `transaction_evidence_unverified` while the production store and live socket are healthy.
+- When `EIMEMORY_CAPTURE_ORIGINAL_QUERY=1`, pending production-recall collection skips decisions whose original-query vault is missing or whose capture status is a permanent unavailability (`scope_not_enabled`, `scope_policy_invalid`, …). That stops nightly auto-review from flooding `not_evaluable` terminals from pre-policy historical decisions that can never accept.
+- These changes do not invent catalog or recall passes, treat smoke as judged quality, lower organic-incident thresholds, or certify product L5 completion by themselves. See `docs/releases/v1.15.113.md`.
+
 ## [1.15.112]
 
 ### Fixed

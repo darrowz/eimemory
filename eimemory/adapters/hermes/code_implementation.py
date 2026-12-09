@@ -30,6 +30,55 @@ def _path_under_default_root(*parts: str) -> Path:
     return default_root().joinpath(*parts)
 
 
+def resolve_code_implementation_socket_path() -> Path:
+    """Resolve the live provider socket without freezing import-time roots.
+
+    Hermes gateway units export ``EIMEMORY_HERMES_CODE_IMPLEMENTATION_SOCKET``.
+    Operator CLIs and bootstrap historically read
+    ``EIMEMORY_CODE_IMPLEMENTATION_SOCKET`` or ``default_root()/run/...``.
+    ``default_root()`` alone falls back to ``~/.openclaw/memory/eimemory`` when
+    ``EIMEMORY_ROOT`` is unset, even though ``load_settings()`` already opens the
+    production store via ``/etc/eimemory/settings.json``.  Import-time constants
+    made L5 provider health probe that missing home path (``socket_parent_missing``)
+    while the store and advertisement evidence were otherwise current.
+    """
+
+    import json
+
+    for key in (
+        "EIMEMORY_CODE_IMPLEMENTATION_SOCKET",
+        "EIMEMORY_HERMES_CODE_IMPLEMENTATION_SOCKET",
+    ):
+        value = str(os.environ.get(key, "") or "").strip()
+        if value:
+            return Path(value)
+    env_root = str(os.environ.get("EIMEMORY_ROOT", "") or "").strip()
+    if env_root:
+        return Path(env_root) / "run" / "hermes-code-implementation.v2.sock"
+    config_path = str(os.environ.get("EIMEMORY_CONFIG_PATH", "") or "").strip()
+    config_dir = str(os.environ.get("EIMEMORY_CONFIG_DIR", "") or "").strip()
+    candidates = []
+    if config_path:
+        candidates.append(Path(config_path))
+    if config_dir:
+        candidates.append(Path(config_dir) / "settings.json")
+    candidates.append(
+        Path(os.environ.get("EIMEMORY_SYSTEM_SETTINGS_PATH", "/etc/eimemory/settings.json"))
+    )
+    for settings_path in candidates:
+        try:
+            if not settings_path.is_file() or not os.access(settings_path, os.R_OK):
+                continue
+            payload = json.loads(settings_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError, TypeError, json.JSONDecodeError):
+            continue
+        if not isinstance(payload, dict):
+            continue
+        root = payload.get("root")
+        if isinstance(root, str) and root.strip():
+            return Path(root.strip()) / "run" / "hermes-code-implementation.v2.sock"
+    return _path_under_default_root("run", "hermes-code-implementation.v2.sock")
+
 
 CAPABILITY_ID = "code.implementation"
 # Contract generation. Every deployment shares this revision. A source change
@@ -42,7 +91,9 @@ SIDE_EFFECT_CLASS = "network"
 REQUEST_SCHEMA = "code_implementation_request.v2"
 RESPONSE_SCHEMA = "code_implementation_response.v2"
 ATTESTATION_SCHEMA = "code_implementation_attestation.v2"
-DEFAULT_SOCKET_PATH = _path_under_default_root("run", "hermes-code-implementation.v2.sock")
+def DEFAULT_SOCKET_PATH() -> Path:  # noqa: N802 — call-time alias for resolve_*
+    return resolve_code_implementation_socket_path()
+
 REQUEST_LIMIT = 128 * 1024
 RESPONSE_LIMIT = 256 * 1024
 MAX_ALLOWED_FILES = 4
@@ -840,8 +891,8 @@ def _validate_socket_path(path: Path) -> None:
 class CodeImplementationSocketClient:
     """Client for the fixed gateway-owned provider socket."""
 
-    def __init__(self, *, socket_path: str | Path = DEFAULT_SOCKET_PATH, timeout_seconds: float = 15.0) -> None:
-        self.socket_path = Path(socket_path)
+    def __init__(self, *, socket_path: str | Path | None = None, timeout_seconds: float = 15.0) -> None:
+        self.socket_path = Path(socket_path) if socket_path is not None else resolve_code_implementation_socket_path()
         # Allow the full bounded completion budget plus transport headroom;
         # clamping at the budget itself timed out completions near 120s.
         self.timeout_seconds = max(0.1, min(FIXED_COMPLETION_TIMEOUT_SECONDS + 10.0, float(timeout_seconds)))
@@ -905,11 +956,11 @@ class CodeImplementationSocketServer:
         self,
         ctx: Any,
         *,
-        socket_path: str | Path = DEFAULT_SOCKET_PATH,
+        socket_path: str | Path | None = None,
         clock: Callable[[], float] = time.monotonic,
     ) -> None:
         self.ctx = ctx
-        self.socket_path = Path(socket_path)
+        self.socket_path = Path(socket_path) if socket_path is not None else resolve_code_implementation_socket_path()
         self._clock = clock
         self._listener: socket.socket | None = None
         self._stop = threading.Event()
@@ -1549,7 +1600,7 @@ __all__ = [
     "CodeImplementationSocketClient",
     "CodeImplementationSocketServer",
     "DEFAULT_IMPLEMENTATION_PATHS",
-    "DEFAULT_SOCKET_PATH",
+    "DEFAULT_SOCKET_PATH", "resolve_code_implementation_socket_path",
     "FIXED_COMPLETION_INSTRUCTIONS",
     "FIXED_COMPLETION_TASK",
     "IMPLEMENTATION_DIGEST",
