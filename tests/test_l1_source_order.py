@@ -239,7 +239,7 @@ def test_old_v2_no_memory_is_only_reprocessed_on_explicit_retry_and_v3_is_idempo
             "l1_extracted_at":"2026-10-03T00:00:00Z", "l1_extraction_status":"no_memory", "l1_atom_count":0})
         forbidden = SimpleNamespace(complete=lambda **k: pytest.fail("Default legacy reprocess"))
         assert extract(api, parent, NEW, llm=forbidden) == []
-        assert L1_EXTRACT_VERSION == "l1_extract.v3"
+        assert L1_EXTRACT_VERSION == "l1_extract.v4"
         rows = extract(api, parent, NEW, retry_legacy=True)
         assert len(rows) == 1
         updated = current(store, parent.record_id)

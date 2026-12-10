@@ -8,7 +8,7 @@ import json
 from typing import Any
 
 from eimemory.knowledge.l1_conflict import adjudicate_l1_atoms
-from eimemory.knowledge.sediment import L1Atom, L1ExtractorUnavailable, extract_l1_atoms
+from eimemory.knowledge.sediment import L1Atom, L1ExtractorUnavailable, assistant_attribution_for, extract_l1_atoms
 from eimemory.metadata import business_metadata, normalize_metadata, split_metadata
 from eimemory.models.memory_edges import MemoryEdge
 from eimemory.models.records import LinkRef, RecordEnvelope, ScopeRef
@@ -18,7 +18,7 @@ from eimemory.contracts.l1_source_order import (
 )
 
 
-L1_EXTRACT_VERSION = "l1_extract.v3"
+L1_EXTRACT_VERSION = "l1_extract.v4"
 
 
 def _atom_payload(atom):
@@ -444,6 +444,27 @@ def persist_l1_atoms(
                         source_event_binding=source_binding,
                     )
             else:
+                attribution = assistant_attribution_for(text)
+                atom_meta = {
+                    "runtime_channel": channel_id,
+                    "authoritative": True,
+                    "capture_origin": "l1_extract",
+                    "memory_layer": "l1",
+                    "semantic_key": atom.semantic_key,
+                    "l1_type": memory_type,
+                    "source_message_ids": list(atom.source_message_ids),
+                    "source_event_id": (
+                        f"{session_id}:{turn_id}:l1"
+                        if session_id and turn_id else f"{episode_id}:l1"
+                    ),
+                    "conflict_action": decision.action,
+                    "supersedes": list(decision.target_ids),
+                    "l1_write_receipt": _l1_write_receipt(atom, text=text, memory_type=memory_type,
+                        action=decision.action, target_ids=decision.target_ids),
+                }
+                if attribution:
+                    atom_meta["source_role"] = "assistant"
+                    atom_meta["attribution"] = attribution
                 fact = memory_api.ingest(
                 record_id=atom_id,
                 text=text,
@@ -461,23 +482,7 @@ def persist_l1_atoms(
                 evidence=list(atom.source_message_ids) or (
                     [episode_id] if episode_id else None
                 ),
-                meta={
-                    "runtime_channel": channel_id,
-                    "authoritative": True,
-                    "capture_origin": "l1_extract",
-                    "memory_layer": "l1",
-                    "semantic_key": atom.semantic_key,
-                    "l1_type": memory_type,
-                    "source_message_ids": list(atom.source_message_ids),
-                    "source_event_id": (
-                        f"{session_id}:{turn_id}:l1"
-                        if session_id and turn_id else f"{episode_id}:l1"
-                    ),
-                    "conflict_action": decision.action,
-                    "supersedes": list(decision.target_ids),
-                    "l1_write_receipt": _l1_write_receipt(atom, text=text, memory_type=memory_type,
-                        action=decision.action, target_ids=decision.target_ids),
-                },
+                meta=atom_meta,
                 supersede_record_ids=list(decision.target_ids)
                 if decision.action == "update" else None,
                 **({"source_event_binding": source_binding} if source_binding is not None else {}),

@@ -1,3 +1,8 @@
+## [1.15.117]
+
+### Added
+- L1 extraction may keep durable assistant conclusions as recallable atoms. Content must start with `助手结论：`, use type `fact` or `episodic`, and records `source_role=assistant` / `attribution=assistant_conclusion`. Assistant chatter, restatements, and unfinished promises stay excluded; assistant text is never rewritten as a user statement. Extract contract version is `l1_extract.v4`. Existing `l1_extracted_at` markers are not mass-replayed; targeted `retry_legacy` re-extract is required for historical conversations. See `docs/releases/v1.15.117.md`.
+
 ## [1.15.116]
 
 ### Fixed

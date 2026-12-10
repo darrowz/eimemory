@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.116" src="https://img.shields.io/badge/version-1.15.116-blue">
+  <img alt="Package version 1.15.117" src="https://img.shields.io/badge/version-1.15.117-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,9 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.116, source package)
+## Current package status (1.15.117, source package)
 
-The [1.15.116 release notes](docs/releases/v1.15.116.md) make semantic gap repair verify current compact cascade `evidence` instead of treating any `evidence` key as legacy-unverifiable. Verified evidence is kept; malformed shapes still fail closed. RelevanceAdmission, natural-recall thresholds, and session dedupe are unchanged. Retrieval root-cause analysis for irrelevant proactive delivery is documented in the release notes without lowering admission gates.
+The [1.15.117 release notes](docs/releases/v1.15.117.md) let L1 keep durable assistant conclusions as attributed `fact`/`episodic` atoms (`助手结论：` prefix; never as user statements). Conversation episode lanes and RelevanceAdmission stay unchanged. The [1.15.116 release notes](docs/releases/v1.15.116.md) made semantic gap repair verify current compact cascade `evidence` instead of treating any `evidence` key as legacy-unverifiable.
 
 The [1.15.111 release notes](docs/releases/v1.15.111.md) teach the L5 reader to read nested controlled-drill terminal-receipt qualification facts (`observation_valid`, `deployment_receipt_digest`, bounded-verification tags) that were previously stored under `payload.payload`, and flatten new drill receipts to the same top-level shape as organic sedimentation. Without that, a real `succeeded_sedimented` current-release drill stayed `transaction_evidence_unverified` / `observation_not_valid` even with a bound terminal receipt. These changes do not invent catalog or recall passes, treat smoke as judged quality, or lower organic-incident thresholds.
 

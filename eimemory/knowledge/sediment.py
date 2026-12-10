@@ -15,6 +15,9 @@ from eimemory.persona.correction import correction_from_user_text, persona_feedb
 # Tencent L1 types: persona / episodic / instruction.
 L1_ATOM_TYPES = frozenset({"persona", "episodic", "instruction", "fact"})
 
+_ASSISTANT_CONCLUSION_PREFIX = "助手结论："
+_ASSISTANT_OBSERVATION_PREFIX = "助手根据"
+
 
 class L1ExtractorUnavailable(RuntimeError):
     """The configured L1 extractor did not produce an authoritative result."""
@@ -303,6 +306,12 @@ def _extract_with_llm(client: object, *, user: str, assistant: str, source_messa
         ):
             filters["task_scope"] = filters.get("task_scope", 0) + 1
             continue
+        assistant_attributed = content.startswith(_ASSISTANT_CONCLUSION_PREFIX) or content.startswith(
+            _ASSISTANT_OBSERVATION_PREFIX
+        )
+        if assistant_attributed and atom_type not in {"fact", "episodic"}:
+            filters["assistant_attribution_type"] = filters.get("assistant_attribution_type", 0) + 1
+            continue
         if atom_type == "instruction" and not content.startswith(("用户要求", "用户希望")):
             filters["instruction_prefix"] = filters.get("instruction_prefix", 0) + 1
             continue
@@ -323,6 +332,18 @@ def _extract_with_llm(client: object, *, user: str, assistant: str, source_messa
         )
     diagnostics.update(admitted_count=len(atoms), filter_reason_counts=filters)
     return atoms
+
+
+
+def assistant_attribution_for(text: str) -> str | None:
+    """Return a stable attribution tag for assistant-attributed L1 text."""
+
+    compact = str(text or "").strip()
+    if compact.startswith(_ASSISTANT_CONCLUSION_PREFIX):
+        return "assistant_conclusion"
+    if compact.startswith(_ASSISTANT_OBSERVATION_PREFIX):
+        return "assistant_observation"
+    return None
 
 
 def _split_turn(*, user_text: str, assistant_text: str, turn_text: str) -> tuple[str, str]:
