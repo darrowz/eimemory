@@ -93,6 +93,47 @@ def _capture_policy_fingerprint(allowed):
                                  scopes_configured=allowed is not None, scopes=scopes))
 
 
+def _parent_links(record):
+    """Native cascade producer edges; same membership as controlled acceptance."""
+    linked = {str(link.target_id).strip() for link in record.links
+              if link.relation in {'derived_from', 'extracted_from', 'evidence'}}
+    linked.update(str(ref).strip() for ref in record.evidence
+                  if str(ref).strip().startswith(('mem_', 'rec_')))
+    return linked
+
+
+def _verify_compact_cascade_evidence(runtime, assembled, bundle, scope, source_id):
+    """Verify compact ``evidence`` as current cascade, never strip it to pass.
+
+    Aligns with controlled_production_acceptance._cascade_evidence parent/summary
+    binding. Truly legacy or malformed shapes stay
+    ``semantic_repair_legacy_evidence_unverifiable``.
+    """
+    summaries = assembled.get('evidence')
+    if not summaries:
+        return
+    if not isinstance(summaries, list) or len(summaries) > 2:
+        raise ValueError('semantic_repair_legacy_evidence_unverifiable')
+    explanation = getattr(bundle, 'explanation', {}) or {}
+    raw = explanation.get('cascade_evidence') if isinstance(explanation, dict) else None
+    if raw is not None and (not isinstance(raw, list) or len(raw) > 2 or summaries != raw):
+        raise ValueError('semantic_repair_legacy_evidence_unverifiable')
+    primary = list(getattr(bundle, 'items', []) or [])[:5]
+    linked = set().union(*(_parent_links(record) for record in primary)) if primary else set()
+    seen = set()
+    for summary in summaries:
+        ref = summary.get('record_id') if isinstance(summary, dict) else None
+        if not isinstance(ref, str) or not ref or ref in seen or ref not in linked:
+            raise ValueError('semantic_repair_legacy_evidence_unverifiable')
+        parent = runtime.store.get_by_exact_ref(ref, scope=scope, source_id=source_id)
+        if parent is None:
+            raise ValueError('semantic_repair_legacy_evidence_unverifiable')
+        expected = runtime.memory._selected_record_summaries([parent])[0]
+        if summary != expected:
+            raise ValueError('semantic_repair_legacy_evidence_unverifiable')
+        seen.add(ref)
+
+
 def _actual_result(runtime, bundle, scope, source_id, channel, limit):
     # This maintenance call invokes MemoryAPI.recall directly. Preserve its
     # native compact output; the explicit tool's persona/loadout filter is a
@@ -103,9 +144,10 @@ def _actual_result(runtime, bundle, scope, source_id, channel, limit):
     if any(record.scope != scope or record.source_id != source_id for record in full):
         raise ValueError('semantic_repair_result_boundary_invalid')
     assembled = bundle.to_compact_dict(limit=limit, include_explanation=False)
-    if assembled.get('evidence'):
-        raise ValueError('semantic_repair_legacy_evidence_unverifiable')
-    assembled.pop('evidence', None)
+    # Current cascade_evidence is projected into compact ``evidence``. Verify it
+    # under the cascade contract; do not treat presence as legacy, and do not
+    # silently drop evidence to make the audit pass.
+    _verify_compact_cascade_evidence(runtime, assembled, bundle, scope, source_id)
     references = {}
     for section in ('items', 'persona', 'rules', 'reflections'):
         for item in assembled.get(section, []):

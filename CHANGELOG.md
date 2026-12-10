@@ -1,3 +1,8 @@
+## [1.15.116]
+
+### Fixed
+- Semantic gap repair no longer treats current compact `evidence` (projected from `cascade_evidence`) as automatically unverifiable legacy. Repair verifies parent-link and summary binding under the same cascade contract as controlled production acceptance, keeps verified evidence, and only raises `semantic_repair_legacy_evidence_unverifiable` for malformed or truly legacy shapes. Evidence is never stripped silently to force a pass. Historical repair audits remain unchanged; only new audits after deploy use the verifier. See `docs/releases/v1.15.116.md`.
+
 ## [1.15.115]
 
 ### Fixed

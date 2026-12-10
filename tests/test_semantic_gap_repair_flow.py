@@ -396,6 +396,47 @@ def test_legacy_cascade_evidence_is_unverifiable_instead_of_hidden_before_judge(
     assert report['provider_calls'] == 0
 
 
+def test_current_cascade_evidence_is_verified_and_kept_for_repair(replay_case):
+    """Current compact evidence is cascade_evidence, not an automatic legacy fail."""
+    from eimemory.models.records import LinkRef
+    runtime, scope, gap, _, current, calls, judges, options = replay_case
+    parent = RecordEnvelope.create(
+        kind='memory', title='Episode parent', summary='PRIVATE episode parent',
+        scope=scope, source='hermes.memory', source_id='hermes',
+        meta={'force_capture': True, 'memory_type': 'durable_fact'})
+    runtime.store.append(parent)
+    current.links = [LinkRef(relation='derived_from', target_id=parent.record_id, target_kind='memory')]
+    runtime.store.rewrite(current, previous_scope=scope)
+    cascade = runtime.memory._selected_record_summaries([parent])
+    options['cascade'] = cascade
+    options['extra'] = []
+    # Rebuild recall items so parent links are present on the selected record.
+    def recall(**kwargs):
+        calls.append(__import__('copy').deepcopy(kwargs))
+        return RecallBundle(items=[current], rules=[], reflections=[], confidence=.9,
+            next_action_hint='', explanation={'retrieval_status': options['top'],
+            'relevance_selector': {'collection_complete': options['complete'], 'status': options['status']},
+            'engine_diagnostics': {'source_budget_exhausted': options['source_budget'],
+                'drops': {'recall_budget_exhausted': options['recall_budget']}},
+            'cascade_evidence': options['cascade']})
+    import eimemory.evaluation.semantic_gap_repair as repair_mod
+    # The fixture already patched runtime.memory.recall; replace again with linked current.
+    runtime.memory.recall = recall
+    report, findings = repair.collect_semantic_gap_repair_findings(runtime, scope=scope, max_new=2)
+    assert report['replay_count'] == report['provider_calls'] == 1
+    assert len(findings) == len(judges) == 1
+    assert 'semantic_repair_legacy_evidence_unverifiable' not in report.get('reason_counts', {})
+    packet = runtime.store.get_by_id(findings[0]['_semantic_repair']['packet_ref'], scope=scope)
+    body = explicit._verify(packet, repair.CAPTURE_SOURCE, scope)
+    from eimemory.evaluation.explicit_input_vault import load_explicit_input
+    actual = load_explicit_input(runtime, capture=packet)['result']
+    assert actual['bundle'].get('evidence') == cascade[:2]
+    # Private vault keeps native titles; public resolution/audit must still redact.
+    intake = _ingest_verified_findings(runtime, findings=findings, scope=scope)
+    resolution = runtime.store.get_by_id(intake['resolved_record_ids'][0], scope=scope)
+    assert 'PRIVATE' not in __import__('json').dumps(resolution.to_dict())
+
+
 def test_default_monitor_connection_consumes_replay_and_native_ingestion(replay_case):
     from eimemory.scheduler.jobs import _run_semantic_relevance_monitor
     runtime, scope, gap, _, _, _, _, _ = replay_case
