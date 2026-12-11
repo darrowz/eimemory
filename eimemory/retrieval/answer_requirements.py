@@ -28,23 +28,46 @@ _PROJECT = re.compile(r'项目\s*([A-Za-z][A-Za-z0-9_-]*)|(?:项目|project)\s+(
 _NON_PROJECT_PREFIXES = frozenset({
     '现在', '目前', '当前', '这个', '那个', '本', '该', '上述', '有关', '相关',
     '所有', '全部', '任何', '其他', '其它', '某个', '某',
+    '新', '旧', '老', '昨天', '前天', '明天', '上次', '本次', '这次', '那次',
+    '手上', '手里', '手头', '手边',
 })
-# A leading phrase ending in 的 is grammar, not the project name, when the part
-# before 的 is a speaker/possessor, a demonstrative, or a time phrase. These are
-# grammatical classes, not a list of full "<phrase>的" strings:
-# - pronouns, optionally pluralised with 们 (我/我们/咱/咱们/您/人家...)
-# - self/group reference nouns (本人/自己/大家/各位/诸位)
-# - demonstratives 这/那 with an optional measure or plural (这个/那个/这些/那边...)
-# - time/deictic adverbs (现在/目前/当前...)
-# A content noun that merely ends in 的-phrase, such as 目的 in 目的的石湾项目,
-# matches none of these classes and stays part of the captured name.
+# Structural rule for the span before 项目:
+#   project-identity := GrammarFrame* + ContentName (+ linking 的)?
+# GrammarFrame is closed-class specifier material (pronoun, speaker/group noun,
+# demonstrative, time/deixis, quantifier, ordinal/recency), each with optional 的,
+# plus of-marked selectors (evaluative adjective or locative-possessive shell + 的).
+# Strip every leading GrammarFrame and one trailing linking 的. Open-class content
+# such as 目的 in 目的的石湾项目 matches no frame and stays in the name. Frames are
+# grammatical classes, not a growing list of full "<phrase>的" strings.
 _PRONOUN = r'(?:我们|你们|他们|她们|它们|咱们|我|你|他|她|它|咱|您|俺|人家)'
 _SPEAKER_NOUN = r'(?:本人|自己|大家|各位|诸位)'
 _DEMONSTRATIVE = r'(?:这个|那个|这些|那些|这边|那边|这里|那里|这儿|那儿|此|该|本)'
-_TIME_PHRASE = r'(?:现在|目前|当前|如今|眼下|今天|最近|刚才|之前|以前|原来|本来)'
-_LEADING_DEIXIS_DE = re.compile(
-    r'^(?:' + '|'.join((_PRONOUN, _SPEAKER_NOUN, _DEMONSTRATIVE, _TIME_PHRASE)) + r')的'
+_TIME_PHRASE = (
+    r'(?:现在|目前|当前|如今|眼下|今天|昨天|前天|明天|最近|刚才|之前|以前|原来|本来|当时)'
 )
+_QUANTIFIER = r'(?:所有|全部|任何|其他|其它|每个|各个|某个|某|一切)'
+_ORDINAL_RECENCY = r'(?:上次|本次|这次|那次|上一次|这一次)'
+_EVALUATIVE = r'(?:新|旧|老)'
+_LOCATIVE_SHELL = r'(?:手上|手里|手头|手边)'
+_FUNCTION_STEM = '|'.join((
+    _PRONOUN, _SPEAKER_NOUN, _DEMONSTRATIVE, _TIME_PHRASE, _QUANTIFIER, _ORDINAL_RECENCY,
+))
+_OF_MARKED_STEM = '|'.join((_EVALUATIVE, _LOCATIVE_SHELL))
+_LEADING_GRAMMAR_FRAME = re.compile(
+    r'^(?:(?:' + _FUNCTION_STEM + r')的?|(?:' + _OF_MARKED_STEM + r')的)'
+)
+
+
+def _strip_project_grammar_frames(value: str) -> str:
+    """Peel GrammarFrame* and a trailing linking 的; keep open-class ContentName."""
+    if value.endswith('的') and len(value) > 1:
+        value = value[:-1]
+    while value:
+        match = _LEADING_GRAMMAR_FRAME.match(value)
+        if not match:
+            break
+        value = value[match.end():]
+    return value
 _MODEL_QUESTION = re.compile(r'型号|哪款|什么款|\b(?:model|which device)\b', re.I)
 _OBJECTS = (('phone', r'手机|电话|智能机|\b(?:phone|handset|smartphone)\b'),
             ('computer', r'电脑|笔记本|\b(?:laptop|computer)\b'),
@@ -215,10 +238,9 @@ def explicit_project(query: str) -> str:
         # suffix matcher spans from the first 项目 to the second. That span is
         # grammar, not an explicit project identity; leave it to semantic review.
         coordinated_generic = bool(re.fullmatch(r'项目.+(?:和|与|及|以及)', value))
-        # A leading time/deixis phrase plus 的 (现在的石湾项目) is grammar, not
-        # part of the project name. Strip it and keep the real name; if nothing
-        # remains, or only another time/deixis word remains, there is no project.
-        value = _LEADING_DEIXIS_DE.sub('', value, count=1)
+        # Peel GrammarFrame* and a trailing linking 的 (石湾的项目 / 我们现在的石湾项目).
+        # Open-class content such as 目的 stays. If nothing real remains, no project.
+        value = _strip_project_grammar_frames(value)
         if (value
                 and value not in {'这个', '当前', '所有', '全部'}
                 and value not in _NON_PROJECT_PREFIXES

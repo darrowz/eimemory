@@ -308,3 +308,49 @@ def test_leading_speaker_possessor_classes_are_not_project_identity():
     )
     assert explicit_project(side) == ""
     assert supports_answer_requirements(side, conclusion, ())
+
+
+def test_project_identity_strips_stacked_grammar_frames():
+    """GrammarFrame* + ContentName (+ linking 的); not one-off phrase lists."""
+    from eimemory.retrieval.answer_requirements import (
+        explicit_project,
+        supports_answer_requirements,
+    )
+
+    shiwan = "助手结论：石湾项目可以按次提供审阅服务作为副业。"
+    unrelated = "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务。"
+    cases = (
+        "石湾的项目有什么副业",
+        "现在石湾项目有什么副业",
+        "我石湾项目有什么副业",
+        "我们现在的石湾项目有什么副业",
+        "那个新的石湾项目有什么副业",
+        "新的石湾项目有什么副业",
+        "昨天的石湾项目有什么副业",
+        "所有的石湾项目有什么副业",
+        "上次的石湾项目有什么副业",
+        "手上的石湾项目有什么副业",
+        "现在的石湾项目有什么副业",
+        "咱们的石湾项目有什么副业",
+    )
+    for q in cases:
+        assert explicit_project(q) == "石湾", q
+        assert supports_answer_requirements(q, shiwan, ()), q
+        assert not supports_answer_requirements(q, unrelated, ()), q
+
+    assert explicit_project("目的的石湾项目") == "目的的石湾"
+    assert explicit_project("我的项目") == ""
+    assert explicit_project("咱们的项目") == ""
+    assert explicit_project("石湾项目，能有啥副业可以做") == "石湾"
+    assert not supports_answer_requirements(
+        "石湾项目，能有啥副业可以做", unrelated, ()
+    )
+
+    side = "现在项目不好干，能有啥副业可以做"
+    conclusion = (
+        "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务，"
+        "重点识别口径冲突、对外表达风险和招标要点；应书面限定责任、不垫资且不承诺项目获批。"
+    )
+    assert explicit_project(side) == ""
+    assert supports_answer_requirements(side, conclusion, ())
+

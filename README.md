@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.123" src="https://img.shields.io/badge/version-1.15.123-blue">
+  <img alt="Package version 1.15.124" src="https://img.shields.io/badge/version-1.15.124-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,9 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.123, source package)
+## Current package status (1.15.124, source package)
 
-The [1.15.123 release notes](docs/releases/v1.15.123.md) strip leading speaker/possessor, demonstrative, or time phrases ending in 的 by grammatical class, so 「咱们的石湾项目」is 石湾. The [1.15.122 release notes](docs/releases/v1.15.122.md) drop a leading possessive or demonstrative plus 的 from project identity, so 「我的石湾项目」is 石湾. The [1.15.121 release notes](docs/releases/v1.15.121.md) drop a leading time/deixis phrase plus 的 from project identity, so 「现在的石湾项目」is 石湾. The [1.15.120 release notes](docs/releases/v1.15.120.md) keep full-query project identity for preamble names such as 石湾 while time/deixis before 项目 (`现在`) stays a non-identity. The [1.15.119 release notes](docs/releases/v1.15.119.md) rejected those false time/deixis project identities. The [1.15.118 release notes](docs/releases/v1.15.118.md) made attributed assistant conclusions deliverable. Conversation episode lanes, RelevanceAdmission, and the 0.08 floor stay unchanged.
+The [1.15.124 release notes](docs/releases/v1.15.124.md) peel project identity with a structural `GrammarFrame* + ContentName` rule (optional trailing linking 的), so stacked frames and bare stems such as 「我们现在的石湾项目」「现在石湾项目」「石湾的项目」「新的石湾项目」extract 石湾. The [1.15.123 release notes](docs/releases/v1.15.123.md) strip leading speaker/possessor, demonstrative, or time phrases ending in 的 by grammatical class, so 「咱们的石湾项目」is 石湾. The [1.15.122 release notes](docs/releases/v1.15.122.md) drop a leading possessive or demonstrative plus 的 from project identity, so 「我的石湾项目」is 石湾. The [1.15.121 release notes](docs/releases/v1.15.121.md) drop a leading time/deixis phrase plus 的 from project identity, so 「现在的石湾项目」is 石湾. The [1.15.120 release notes](docs/releases/v1.15.120.md) keep full-query project identity for preamble names such as 石湾 while time/deixis before 项目 (`现在`) stays a non-identity. The [1.15.119 release notes](docs/releases/v1.15.119.md) rejected those false time/deixis project identities. The [1.15.118 release notes](docs/releases/v1.15.118.md) made attributed assistant conclusions deliverable. Conversation episode lanes, RelevanceAdmission, and the 0.08 floor stay unchanged.
 
 The [1.15.111 release notes](docs/releases/v1.15.111.md) teach the L5 reader to read nested controlled-drill terminal-receipt qualification facts (`observation_valid`, `deployment_receipt_digest`, bounded-verification tags) that were previously stored under `payload.payload`, and flatten new drill receipts to the same top-level shape as organic sedimentation. Without that, a real `succeeded_sedimented` current-release drill stayed `transaction_evidence_unverified` / `observation_not_valid` even with a bound terminal receipt. These changes do not invent catalog or recall passes, treat smoke as judged quality, or lower organic-incident thresholds.
 

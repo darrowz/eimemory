@@ -1,3 +1,7 @@
+## [1.15.124]
+### Fixed
+- `explicit_project` peels project identity with a structural rule: `GrammarFrame* + ContentName` plus an optional trailing linking 的. Grammar frames are closed-class specifiers (pronoun, speaker/group, demonstrative, time/deixis, quantifier, ordinal/recency) with optional 的, and of-marked selectors (evaluative / locative-possessive + 的). Stacked frames and bare stems such as 「我们现在的石湾项目」「现在石湾项目」「石湾的项目」「新的/昨天的/所有的/上次的/手上的石湾项目」extract `石湾`. 「目的的石湾项目」stays 「目的的石湾」; 「现在项目不好干…」「我的项目」「咱们的项目」have no identity; a real named project still constrains evidence. Floor 0.08 and RelevanceAdmission unchanged. See `docs/releases/v1.15.124.md`.
+
 ## [1.15.123]
 
 ### Fixed
