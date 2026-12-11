@@ -1,3 +1,8 @@
+## [1.15.119]
+
+### Fixed
+- Question preambles like「现在项目不好干，能有啥副业可以做」no longer invent an explicit project identity from time/deixis before 项目 (`现在`), and answer-requirement identity follows the focus-bearing clause. Attributed assistant conclusions about the asked-about topic stay deliverable. Floor 0.08 and RelevanceAdmission unchanged. See `docs/releases/v1.15.119.md`.
+
 ## [1.15.118]
 
 ### Fixed

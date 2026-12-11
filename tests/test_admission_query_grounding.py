@@ -158,3 +158,32 @@ def test_question_focus_strips_modal_and_generic_fluff():
     assert question_focus_terms("内容是什么") == ()
     assert question_focus_terms("鸿睿现在有什么问题可以问") == ()
 
+
+def test_preamble_project_complaint_does_not_block_side_hustle_focus():
+    from eimemory.retrieval.answer_requirements import (
+        explicit_project,
+        supports_answer_requirements,
+    )
+    from eimemory.recall.lexical import question_focus_terms
+
+    q = "现在项目不好干，能有啥副业可以做"
+    conclusion = (
+        "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务，"
+        "重点识别口径冲突、对外表达风险和招标要点；应书面限定责任、不垫资且不承诺项目获批。"
+    )
+    assert question_focus_terms(q) == ("副业",)
+    assert explicit_project(q) == ""
+    assert supports_answer_requirements(q, conclusion, ())
+    engine = _engine()
+    score, reason = engine._non_exact_grounding_score(
+        query=q,
+        item=_item(conclusion),
+        evidence=set(),
+        component_hints_by_ref={},
+        graph_grounded_ids=set(),
+        vector_min_score=0.12,
+        explicit_recall_boundary=False,
+    )
+    assert score >= 0.08, (score, reason)
+    assert reason == "question_focus"
+

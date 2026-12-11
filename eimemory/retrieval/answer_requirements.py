@@ -24,6 +24,11 @@ _MONEY_FACT = re.compile(
 # Structured identifiers are constraints, unlike ordinary semantic query terms.
 _VERSION = re.compile(r'(?<![A-Za-z0-9_.])v?(\d+\.\d+(?:\.\d+)+(?:-[A-Za-z0-9_.-]+)?)(?![A-Za-z0-9_.])', re.I)
 _PROJECT = re.compile(r'项目\s*([A-Za-z][A-Za-z0-9_-]*)|(?:项目|project)\s+([\w-]+)|([\w-]+?)项目', re.I)
+# Time/deixis before 项目 is grammar, not an explicit project identity.
+_NON_PROJECT_PREFIXES = frozenset({
+    '现在', '目前', '当前', '这个', '那个', '本', '该', '上述', '有关', '相关',
+    '所有', '全部', '任何', '其他', '其它', '某个', '某',
+})
 _MODEL_QUESTION = re.compile(r'型号|哪款|什么款|\b(?:model|which device)\b', re.I)
 _OBJECTS = (('phone', r'手机|电话|智能机|\b(?:phone|handset|smartphone)\b'),
             ('computer', r'电脑|笔记本|\b(?:laptop|computer)\b'),
@@ -194,7 +199,9 @@ def explicit_project(query: str) -> str:
         # suffix matcher spans from the first 项目 to the second. That span is
         # grammar, not an explicit project identity; leave it to semantic review.
         coordinated_generic = bool(re.fullmatch(r'项目.+(?:和|与|及|以及)', value))
-        if value not in {'这个', '当前', '所有', '全部'} and not coordinated_generic:
+        if (value not in {'这个', '当前', '所有', '全部'}
+                and value not in _NON_PROJECT_PREFIXES
+                and not coordinated_generic):
             return value
     # Named software followed by a requested release is also an explicit entity.
     match = re.search(r'([A-Za-z][\w-]*)\s+v?\d+\.\d+', query)
@@ -356,9 +363,26 @@ def _supports_bound_attribute(query: str, evidence: str, attribute: str, aliases
     return False
 
 
+def _focus_bearing_clause(query: str, focuses: tuple[str, ...]) -> str:
+    """Clause that asks about the topic; preamble complaints are not identity."""
+    from eimemory.recall.lexical import _CLAUSE_SPLIT_RE
+    for clause in _CLAUSE_SPLIT_RE.split(str(query or "")):
+        clause = clause.strip()
+        if clause and any(focus in clause for focus in focuses):
+            return clause
+    return ""
+
+
 def supports_answer_requirements(query: str, evidence: str, aliases=()) -> bool:
+    # A Chinese question frame may sit after a preamble (现在项目不好干，能有啥副业…).
+    # Identity must follow the asked-about topic, not the preamble's false project.
+    from eimemory.recall.lexical import question_focus_terms
+    focuses = question_focus_terms(query)
+    identity_query = _focus_bearing_clause(query, focuses) if focuses else query
+    if not identity_query:
+        identity_query = query
     attribute = requested_attribute(query)
-    if not supports_query_identity(query, evidence, aliases):
+    if not supports_query_identity(identity_query, evidence, aliases):
         return False
     if attribute in {'task_status', 'task_history'} and not supports_requested_attribute(attribute, evidence):
         return False
