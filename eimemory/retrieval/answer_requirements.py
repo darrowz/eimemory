@@ -29,8 +29,22 @@ _NON_PROJECT_PREFIXES = frozenset({
     '现在', '目前', '当前', '这个', '那个', '本', '该', '上述', '有关', '相关',
     '所有', '全部', '任何', '其他', '其它', '某个', '某',
 })
-# Leading time, possessive, or demonstrative phrase plus 的 is grammar, not the project name.
-_LEADING_DEIXIS_DE = re.compile(r'^(?:现在|目前|当前|如今|眼下|今天|最近|我们|你们|他们|她们|这个|那个|我|你|他|她)的')
+# A leading phrase ending in 的 is grammar, not the project name, when the part
+# before 的 is a speaker/possessor, a demonstrative, or a time phrase. These are
+# grammatical classes, not a list of full "<phrase>的" strings:
+# - pronouns, optionally pluralised with 们 (我/我们/咱/咱们/您/人家...)
+# - self/group reference nouns (本人/自己/大家/各位/诸位)
+# - demonstratives 这/那 with an optional measure or plural (这个/那个/这些/那边...)
+# - time/deictic adverbs (现在/目前/当前...)
+# A content noun that merely ends in 的-phrase, such as 目的 in 目的的石湾项目,
+# matches none of these classes and stays part of the captured name.
+_PRONOUN = r'(?:我们|你们|他们|她们|它们|咱们|我|你|他|她|它|咱|您|俺|人家)'
+_SPEAKER_NOUN = r'(?:本人|自己|大家|各位|诸位)'
+_DEMONSTRATIVE = r'(?:这个|那个|这些|那些|这边|那边|这里|那里|这儿|那儿|此|该|本)'
+_TIME_PHRASE = r'(?:现在|目前|当前|如今|眼下|今天|最近|刚才|之前|以前|原来|本来)'
+_LEADING_DEIXIS_DE = re.compile(
+    r'^(?:' + '|'.join((_PRONOUN, _SPEAKER_NOUN, _DEMONSTRATIVE, _TIME_PHRASE)) + r')的'
+)
 _MODEL_QUESTION = re.compile(r'型号|哪款|什么款|\b(?:model|which device)\b', re.I)
 _OBJECTS = (('phone', r'手机|电话|智能机|\b(?:phone|handset|smartphone)\b'),
             ('computer', r'电脑|笔记本|\b(?:laptop|computer)\b'),

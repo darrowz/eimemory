@@ -1,3 +1,8 @@
+## [1.15.123]
+
+### Fixed
+- `explicit_project` replaces the leading `<phrase>的` word list with grammatical classes: speaker/possessor pronouns (including 咱们/咱), self/group reference nouns (本人/大家/自己), demonstratives, and time phrases. 「咱们的石湾项目」「咱的石湾项目」「大家的石湾项目」「本人的石湾项目」extract `石湾`. A content noun such as 目的 in 「目的的石湾项目」 stays 「目的的石湾」. 「我的项目」 and 「现在项目不好干，能有啥副业可以做」 still have no project identity. Floor 0.08 and RelevanceAdmission unchanged. See `docs/releases/v1.15.123.md`.
+
 ## [1.15.122]
 
 ### Fixed
