@@ -112,3 +112,49 @@ def test_howto_content_rescoring_still_clears_threshold():
     q = "更换镜头之前应该先做什么？"
     rec = "更换镜头之前应该先清洁卡口并确认对焦"
     assert analyze_lexical_signal(q, rec).score >= 0.08
+
+
+def test_question_focus_grounds_topic_without_lowering_floor():
+    from eimemory.recall.lexical import question_focus_terms
+
+    assert question_focus_terms("现在项目不好干，能有啥副业可以做") == ("副业",)
+    assert question_focus_terms("国外小型代采购还能做吗") == ("国外小型代采购",)
+    assert question_focus_terms("现在有什么问题") == ()
+    assert question_focus_terms("鸿睿现在什么情况") == ()
+
+    engine = _engine()
+    conclusion = _item(
+        "助手结论：通用的国外小单代采购缺乏稳定利润，较可行的窄市场是为已指定中国商品链接和数量的国外小企业提供采购、验货、集运及按真实品名出口服务。"
+    )
+    score, reason = engine._non_exact_grounding_score(
+        query="国外小型代采购还能做吗",
+        item=conclusion,
+        evidence=set(),
+        component_hints_by_ref={},
+        graph_grounded_ids=set(),
+        vector_min_score=0.12,
+        explicit_recall_boundary=False,
+    )
+    assert score >= 0.08, (score, reason)
+    assert reason == "question_focus"
+
+    unrelated = _item("shitron 已上线，可以通过 SSH 登录查看服务状态。")
+    score_u, reason_u = engine._non_exact_grounding_score(
+        query="现在项目不好干，能有啥副业可以做",
+        item=unrelated,
+        evidence=set(),
+        component_hints_by_ref={},
+        graph_grounded_ids=set(),
+        vector_min_score=0.12,
+        explicit_recall_boundary=False,
+    )
+    assert score_u < 0.08, (score_u, reason_u)
+
+
+def test_question_focus_strips_modal_and_generic_fluff():
+    from eimemory.recall.lexical import question_focus_terms
+
+    assert question_focus_terms("可以做副业吗") == ("副业",)
+    assert question_focus_terms("内容是什么") == ()
+    assert question_focus_terms("鸿睿现在有什么问题可以问") == ()
+

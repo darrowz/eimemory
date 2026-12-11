@@ -173,6 +173,74 @@ def analyze_lexical_signal(
 
 
 
+# Question scaffolding inside one clause. The asked-about topic is what
+# follows 啥/什么/哪些, or what precedes a trailing yes/no tail such as 还能做吗.
+# Grounding may rescore on that topic only; the threshold itself is unchanged.
+_QUESTION_WORD_RE = re.compile(r"能有啥|有啥|有什么|有哪些|啥|什么")
+_QUESTION_TAIL_RE = re.compile(
+    r"(?:还能不能做|可不可以做|能不能做|还能做吗|可以做吗|还能干吗|可以干吗|"
+    r"还能不能|可不可以|能不能|可以做|可以干|还能做|还能干|做吗|干吗|吗|呢)$"
+)
+_CLAUSE_SPLIT_RE = re.compile(r"[，,。；;！!？?\n]")
+# A focus made only of these carries no topic, so it must not ground anything.
+_GENERIC_FOCUS_TERMS = frozenset({
+    "情况", "问题", "事情", "东西", "状况", "状态", "内容", "样子", "意思",
+    "可以", "这个", "那个",
+})
+
+
+def question_focus_terms(query: str) -> tuple[str, ...]:
+    """Topic phrases a Chinese question asks about, without its question frame.
+
+    ``现在项目不好干，能有啥副业可以做`` → ``副业``;
+    ``国外小型代采购还能做吗`` → ``国外小型代采购``.
+    Clauses without a question frame contribute nothing, so a preamble such as
+    ``现在项目不好干`` is not treated as the topic.
+    """
+    focuses: list[str] = []
+    for clause in _CLAUSE_SPLIT_RE.split(str(query or "")):
+        clause = clause.strip()
+        if not clause:
+            continue
+        focus = ""
+        match = _QUESTION_WORD_RE.search(clause)
+        if match:
+            focus = _QUESTION_TAIL_RE.sub("", clause[match.end():]).strip()
+            if len(focus) < 2:
+                # ``副业有哪些可以做``: the topic sits before the question word.
+                before = clause[:match.start()].strip()
+                if before.endswith(("有", "都")):
+                    before = before[:-1].strip()
+                focus = before
+        else:
+            trimmed = _QUESTION_TAIL_RE.sub("", clause).strip()
+            if trimmed != clause:
+                focus = trimmed
+        focus = focus.strip(" 的了是")
+        # Yes/no frames like「可以做副业吗」leave the modal on the focus; keep
+        # the topic noun so candidate search and grounding stay on the subject.
+        for prefix in ("可以做", "可以干", "能不能做", "可不可以做", "能不能", "可以", "能否", "可否"):
+            if focus.startswith(prefix) and len(focus) - len(prefix) >= 2:
+                focus = focus[len(prefix):].strip(" 的了是")
+                break
+        if len(focus) < 2:
+            continue
+        #「有什么问题可以问」must not ground on the generic noun plus fluff.
+        for generic in sorted(_GENERIC_FOCUS_TERMS, key=len, reverse=True):
+            if focus == generic or focus.startswith(generic):
+                rest = focus[len(generic):].strip(" 的了是")
+                if (not rest or rest in _GENERIC_FOCUS_TERMS
+                        or all(ch in "可以询问解答回答呢吗啊哦哈呀" for ch in rest)):
+                    focus = ""
+                break
+        if len(focus) < 2 or focus in _GENERIC_FOCUS_TERMS:
+            continue
+        if not _is_chinese(focus) and len(focus) < 3:
+            continue
+        focuses.append(focus)
+    return tuple(_dedupe(focuses))
+
+
 # Interrogative / procedure wrappers that dilute Chinese paraphrase overlap.
 # Keep this generic — no product-specific entities (抖音/福建/微信).
 _FILLER_TERMS = frozenset({

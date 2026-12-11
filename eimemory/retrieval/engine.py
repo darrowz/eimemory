@@ -37,7 +37,7 @@ from eimemory.models.source_partitions import DEFAULT_SOURCE_ID
 from eimemory.models.identity_aliases import normalize_identity_text
 from eimemory.raw.retrieval import authoritative_raw_payload, search_raw_chunks
 from eimemory.recall import RecallIntent, analyze_lexical_signal, classify_recall_intent, is_episode_evidence_record
-from eimemory.recall.lexical import _DOTTED_VERSION_RE
+from eimemory.recall.lexical import _DOTTED_VERSION_RE, question_focus_terms
 from eimemory.recall.preference import (PreferenceRecallRequest, PREFERENCE_MEMORY_TYPES, RESPONSE_TOPIC_TERMS,
     preference_recall_request, supports_preference_request)
 from eimemory.storage.runtime_store import RuntimeStore
@@ -2533,6 +2533,16 @@ class GovernedRecallEngine:
         )
         if lexical_score >= float(self._relevance_selector_thresholds["non_exact_min_grounding"]):
             return min(1.0, lexical_score), "lexical"
+        # A Chinese question frame (能有啥…可以做, …还能做吗) and a preamble
+        # clause add bigrams that dilute a real topic hit below the floor.
+        # Rescore on the asked-about topic only. The floor is unchanged, and a
+        # record that does not contain the topic gains nothing.
+        for focus in question_focus_terms(gate_query):
+            focus_score = analyze_lexical_signal(
+                focus, text, record_kind=item.kind, record_source=item.source
+            ).score
+            if focus_score >= float(self._relevance_selector_thresholds["non_exact_min_grounding"]):
+                return min(1.0, focus_score), "question_focus"
         if semantic_score >= float(self._relevance_selector_thresholds["non_exact_min_grounding"]) and vector_score >= vector_min_score:
             return min(1.0, semantic_score), "semantic_vector"
         if item.record_id in graph_grounded_ids:

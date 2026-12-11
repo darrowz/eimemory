@@ -82,6 +82,7 @@ from eimemory.models.identity_aliases import (
     normalize_record_aliases,
 )
 from eimemory.models.records import RecordEnvelope, ScopeRef, TimeRef
+from eimemory.recall.lexical import question_focus_terms
 from eimemory.models.source_partitions import DEFAULT_SOURCE_ID, normalize_source_id, normalize_source_ids
 from eimemory.contracts.receipts import MAX_ELIGIBLE_RECEIPTS_PER_RUN
 _POLICY_ROLLOUT_CACHE: dict | None = None
@@ -5502,6 +5503,10 @@ class SqliteRecordStore:
         recall_filters: dict,
     ) -> None:
         terms = self._candidate_query_terms(query)
+        # The term cap samples a long question's bigrams and can drop the
+        # asked-about topic itself (副业 in 能有啥副业可以做). Search the
+        # question's focus phrase too; scoring and grounding stay unchanged here.
+        focus_terms = question_focus_terms(query)
         if not terms:
             return
         where, params = self._recall_index_where(kinds=kinds, scope=scope, recall_filters=recall_filters, alias="i")
@@ -5509,7 +5514,11 @@ class SqliteRecordStore:
         where.append("i.status = 'active'")
         anchor_clauses: list[str] = []
         anchor_params: list[object] = []
-        for term in self._bounded_query_terms(terms, 8):
+        anchor_terms = list(self._bounded_query_terms(terms, 8))
+        for focus in focus_terms:
+            if focus not in anchor_terms:
+                anchor_terms.append(focus)
+        for term in anchor_terms:
             like = f"%{term}%"
             anchor_clauses.append("(i.title_text LIKE ? OR i.anchor_terms LIKE ? OR i.body_text LIKE ?)")
             anchor_params.extend([like, like, like])

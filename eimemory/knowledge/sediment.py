@@ -111,9 +111,17 @@ def extract_l1_atoms(
     if image_report is not None:
         diagnostics.update(input_admission="accepted", extractor="image_observation", admitted_count=1)
         return [image_report]
+    # A question-only user turn can still carry a durable assistant conclusion
+    # ("国外小型代采购还能做吗" → the assistant's judgment). Let the LLM see it,
+    # but admit only atoms attributed to the assistant. An empty user stays
+    # rejected, and the heuristic fallback never reads assistant text.
+    assistant_only = False
     if not user or _reject_l1_input(user, use_llm=use_llm):
-        diagnostics.update(input_admission="rejected", input_reason=_input_rejection_reason(user, use_llm=use_llm), admitted_count=0)
-        return []
+        reason = _input_rejection_reason(user, use_llm=use_llm)
+        if not (user and assistant and use_llm and reason == "input_question_only"):
+            diagnostics.update(input_admission="rejected", input_reason=reason, admitted_count=0)
+            return []
+        assistant_only = True
     if _DEVICE_FACT.search(user) and re.search(r'\bIMEI\b|序列号|\bserial(?: number)?\b', user, re.I):
         diagnostics.update(input_admission="rejected", input_reason="device_identifier", admitted_count=0)
         return []
@@ -130,7 +138,7 @@ def extract_l1_atoms(
         else:
             try:
                 extracted = _extract_with_llm(client, user=user, assistant=assistant, source_message_ids=ids,
-                                              diagnostics_sink=diagnostics)
+                                              diagnostics_sink=diagnostics, assistant_only=assistant_only)
             except Exception as exc:
                 if not fallback_heuristic:
                     raise L1ExtractorUnavailable(
@@ -143,6 +151,10 @@ def extract_l1_atoms(
                     return extracted
                 if not fallback_heuristic:
                     raise L1ExtractorUnavailable("l1_llm_invalid_output")
+    if assistant_only:
+        # Only the LLM may read an assistant conclusion out of a question turn.
+        diagnostics.update(extractor="none", admitted_count=0)
+        return []
     # Heuristics cannot split a task constraint from a standing preference.
     diagnostics["extractor"] = "heuristic"
     if is_task_scoped_memory(user):
@@ -218,7 +230,8 @@ def semantic_key(*, memory_type: str, title: str) -> str:
 
 
 def _extract_with_llm(client: object, *, user: str, assistant: str, source_message_ids: tuple[str, ...],
-                      diagnostics_sink: dict[str, Any] | None = None) -> list[L1Atom] | None:
+                      diagnostics_sink: dict[str, Any] | None = None,
+                      assistant_only: bool = False) -> list[L1Atom] | None:
     complete = getattr(client, "complete", None)
     if not callable(complete):
         return None
@@ -309,6 +322,9 @@ def _extract_with_llm(client: object, *, user: str, assistant: str, source_messa
         assistant_attributed = content.startswith(_ASSISTANT_CONCLUSION_PREFIX) or content.startswith(
             _ASSISTANT_OBSERVATION_PREFIX
         )
+        if assistant_only and not assistant_attributed:
+            filters["question_turn_unattributed"] = filters.get("question_turn_unattributed", 0) + 1
+            continue
         if assistant_attributed and atom_type not in {"fact", "episodic"}:
             filters["assistant_attribution_type"] = filters.get("assistant_attribution_type", 0) + 1
             continue

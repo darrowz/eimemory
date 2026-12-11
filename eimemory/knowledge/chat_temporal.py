@@ -285,6 +285,27 @@ def _compatible_proposal(user, text):
                 operation=operation)
 
 
+
+def _ordinary_undated_assistant_conclusion(summary, user=None, *, source_role=None):
+    """Attributed assistant conclusions are not managed temporal slot facts.
+
+    They paraphrase the ASSISTANT reply, so they cannot match a user atom. An
+    undated conclusion with no correction/retraction wording, whose user turn
+    also carries no temporal context, must stay on the ordinary recall route.
+    Dated or corrected conclusions remain on the managed temporal path.
+    """
+    summary = str(summary or "")
+    if source_role is not None and source_role != "assistant":
+        return False
+    if not summary.startswith(("助手结论：", "助手根据")):
+        return False
+    if _INTENT.search(summary) or re.search(_DATE, summary):
+        return False
+    if user is not None and (_INTENT.search(user) or re.search(_DATE, user)):
+        return False
+    return True
+
+
 def ground_assertion(user, text, proposal=None):
     """Validate untrusted model fields against the *original user* characters.
 
@@ -292,6 +313,11 @@ def ground_assertion(user, text, proposal=None):
     offsets. Scope, namespace, authority, source partition, causal targets
     and CAS are never accepted from either format.
     """
+    # Undated attributed assistant conclusions are ordinary memories, not
+    # unresolved slot assertions (a paraphrase can contain 是/为 without a
+    # user-groundable temporal fact).
+    if proposal is None and _ordinary_undated_assistant_conclusion(text, user):
+        return None
     if proposal is None and not _INTENT.search(text):
         # An undated assertion with an explicit literal field boundary is an
         # observation, not an assertion that ingestion time is business time.
@@ -544,7 +570,26 @@ def _existing_grounding(sqlite, api, item, *, deadline=None):
     meta = business_metadata(item.meta)
     if KEY in meta:
         # A null/malformed/persisted unresolved marker is never legacy absence.
-        return meta[KEY] if meta[KEY] is not None else {"state": "unresolved"}
+        grounding = meta[KEY] if meta[KEY] is not None else {"state": "unresolved"}
+        if grounding.get("state") != "unresolved":
+            return grounding
+        # Persisted unresolved can be a false positive for attributed assistant
+        # conclusions that contain 是/为 but are not user-groundable slot facts.
+        if (meta.get("source_role") == "assistant"
+                and str(item.summary).startswith(("助手结论：", "助手根据"))
+                and not _INTENT.search(item.summary) and not re.search(_DATE, item.summary)):
+            user = None
+            binding = meta.get("source_event_binding")
+            if binding is not None:
+                parent = validate_l1_source_event(
+                    item, binding, get_exact=_strict_parent_reader(sqlite))
+                if not _chat_parent(parent):
+                    raise ValueError("chat_source_parent_invalid")
+                user = source_user(parent)
+            if _ordinary_undated_assistant_conclusion(
+                    item.summary, user, source_role=meta.get("source_role")):
+                return None
+        return grounding
     if not (item.kind == "memory" and item.source_id in CHANNELS
             and item.source == item.source_id + ".l1"):
         return None
@@ -595,6 +640,10 @@ def _existing_grounding(sqlite, api, item, *, deadline=None):
                 or meta.get("memory_layer") != "l1" or meta.get("capture_origin") != "l1_extract"
                 or meta.get("runtime_channel") != item.source_id):
             return grounding
+        # Same ordinary-route exemption for marker-free reconstructions.
+        if _ordinary_undated_assistant_conclusion(
+                item.summary, user, source_role=meta.get("source_role")):
+            return None
         try:
             fact = _legacy_undated_fact(user, item.summary)
         except ValueError:

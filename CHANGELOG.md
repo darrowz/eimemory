@@ -1,3 +1,8 @@
+## [1.15.118]
+
+### Fixed
+- Delivery recall for attributed assistant conclusions: Chinese question frames no longer dilute topic grounding below the 0.08 floor; candidate search also keeps the asked-about focus term; question-only user turns may extract `助手结论：`/`助手根据` atoms; undated attributed conclusions (including paraphrases that contain 是/为) stay on the ordinary recall route instead of being withheld as unresolved managed temporal facts. Dated, corrected, or retracted conclusions and user turns with temporal wording remain on the managed temporal path. RelevanceAdmission / fused_order, the 0.08 floor, and conversation raw lanes are unchanged. See `docs/releases/v1.15.118.md`.
+
 ## [1.15.117]
 
 ### Added

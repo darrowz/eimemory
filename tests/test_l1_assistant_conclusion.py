@@ -170,3 +170,42 @@ def test_persisted_assistant_conclusion_is_primary_and_kept_in_loadout(tmp_path)
         ids = [item["record_id"] for item in loadout["items"]]
         assert atom.record_id in ids
         assert parent.record_id not in ids
+
+
+def test_question_only_user_still_extracts_attributed_assistant_conclusion() -> None:
+    fake = _FakeLLM(
+        _payload(
+            "助手结论：通用的国外小单代采购缺乏稳定利润。",
+            atom_type="episodic",
+        )
+    )
+    diagnostics: dict = {}
+    atoms = extract_l1_atoms(
+        user_text="国外小型代采购还能做吗",
+        assistant_text="通用的国外小单代采购缺乏稳定利润，较可行的是窄市场。",
+        source_message_ids=["m1"],
+        llm=fake,
+        use_llm=True,
+        fallback_heuristic=False,
+        diagnostics_sink=diagnostics,
+    )
+    assert fake.calls == 1
+    assert diagnostics["input_admission"] == "accepted"
+    assert [atom.text for atom in atoms] == ["助手结论：通用的国外小单代采购缺乏稳定利润。"]
+
+
+def test_question_only_user_drops_unattributed_model_atoms() -> None:
+    fake = _FakeLLM(_payload("用户想做国外小型代采购。", atom_type="fact"))
+    diagnostics: dict = {}
+    atoms = extract_l1_atoms(
+        user_text="国外小型代采购还能做吗",
+        assistant_text="通用代采购别做。",
+        source_message_ids=["m1"],
+        llm=fake,
+        use_llm=True,
+        fallback_heuristic=False,
+        diagnostics_sink=diagnostics,
+    )
+    assert fake.calls == 1
+    assert atoms == []
+    assert diagnostics.get("filter_reason_counts", {}).get("question_turn_unattributed") == 1
