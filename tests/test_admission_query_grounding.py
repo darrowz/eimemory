@@ -222,3 +222,28 @@ def test_single_clause_project_in_focus_still_enforced():
         q, "鸿睿项目的副业方向是按次审阅材料。", ()
     )
 
+
+
+def test_leading_deixis_de_is_not_part_of_project_identity():
+    from eimemory.retrieval.answer_requirements import (
+        explicit_project,
+        supports_answer_requirements,
+    )
+
+    shiwan = "助手结论：石湾项目可以按次提供审阅服务作为副业。"
+    unrelated = "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务。"
+    for q in ("现在的石湾项目，能有啥副业可以做", "现在的石湾项目有什么副业"):
+        assert explicit_project(q) == "石湾", q
+        assert supports_answer_requirements(q, shiwan, ())
+        assert not supports_answer_requirements(q, unrelated, ())
+    assert explicit_project("目前的石湾项目进度") == "石湾"
+    assert explicit_project("当前的鸿睿项目进度") == "鸿睿"
+    assert explicit_project("现在的项目") == ""
+
+    side = "现在项目不好干，能有啥副业可以做"
+    conclusion = (
+        "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务，"
+        "重点识别口径冲突、对外表达风险和招标要点；应书面限定责任、不垫资且不承诺项目获批。"
+    )
+    assert explicit_project(side) == ""
+    assert supports_answer_requirements(side, conclusion, ())

@@ -1,3 +1,8 @@
+## [1.15.121]
+
+### Fixed
+- `explicit_project` no longer treats a leading time/deixis phrase plus 的 (`现在的`/`目前的`/`当前的`) as part of the project name. 「现在的石湾项目，能有啥副业可以做」extracts `石湾` and accepts evidence that mentions 石湾; evidence that does not mention 石湾 stays rejected. 「现在项目不好干，能有啥副业可以做」still has no project identity. Floor 0.08 and RelevanceAdmission unchanged. See `docs/releases/v1.15.121.md`.
+
 ## [1.15.120]
 
 ### Fixed

@@ -29,6 +29,7 @@ _NON_PROJECT_PREFIXES = frozenset({
     '现在', '目前', '当前', '这个', '那个', '本', '该', '上述', '有关', '相关',
     '所有', '全部', '任何', '其他', '其它', '某个', '某',
 })
+_LEADING_DEIXIS_DE = re.compile(r'^(?:现在|目前|当前|如今|眼下|今天|最近)的')
 _MODEL_QUESTION = re.compile(r'型号|哪款|什么款|\b(?:model|which device)\b', re.I)
 _OBJECTS = (('phone', r'手机|电话|智能机|\b(?:phone|handset|smartphone)\b'),
             ('computer', r'电脑|笔记本|\b(?:laptop|computer)\b'),
@@ -199,7 +200,12 @@ def explicit_project(query: str) -> str:
         # suffix matcher spans from the first 项目 to the second. That span is
         # grammar, not an explicit project identity; leave it to semantic review.
         coordinated_generic = bool(re.fullmatch(r'项目.+(?:和|与|及|以及)', value))
-        if (value not in {'这个', '当前', '所有', '全部'}
+        # A leading time/deixis phrase plus 的 (现在的石湾项目) is grammar, not
+        # part of the project name. Strip it and keep the real name; if nothing
+        # remains, or only another time/deixis word remains, there is no project.
+        value = _LEADING_DEIXIS_DE.sub('', value, count=1)
+        if (value
+                and value not in {'这个', '当前', '所有', '全部'}
                 and value not in _NON_PROJECT_PREFIXES
                 and not coordinated_generic):
             return value
