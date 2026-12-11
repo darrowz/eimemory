@@ -1,3 +1,8 @@
+## [1.15.122]
+
+### Fixed
+- `explicit_project` no longer treats a leading possessive or demonstrative plus 的 (`我的`/`我们的`/`你的`/`你们的`/`他的`/`她的`/`这个的`/`那个的`) as part of the project name. Time phrases already handled (`现在的`/…) stay excluded. If nothing real remains, there is no project identity. 「现在项目」is still not a project. Floor 0.08 and RelevanceAdmission unchanged. See `docs/releases/v1.15.122.md`.
+
 ## [1.15.121]
 
 ### Fixed

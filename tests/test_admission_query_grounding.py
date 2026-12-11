@@ -247,3 +247,31 @@ def test_leading_deixis_de_is_not_part_of_project_identity():
     )
     assert explicit_project(side) == ""
     assert supports_answer_requirements(side, conclusion, ())
+
+
+def test_leading_possessive_or_demonstrative_de_is_not_project_identity():
+    from eimemory.retrieval.answer_requirements import (
+        explicit_project,
+        supports_answer_requirements,
+    )
+
+    shiwan = "助手结论：石湾项目可以按次提供审阅服务作为副业。"
+    unrelated = "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务。"
+    for prefix in ("我的", "我们的", "你的", "你们的", "他的", "她的", "这个的", "那个的", "现在的"):
+        q = f"{prefix}石湾项目有什么副业"
+        assert explicit_project(q) == "石湾", q
+        assert supports_answer_requirements(q, shiwan, ()), q
+        assert not supports_answer_requirements(q, unrelated, ()), q
+        assert explicit_project(f"{prefix}项目") == "", prefix
+
+    assert explicit_project("石湾项目有什么副业") == "石湾"
+    # 的 that belongs to the captured span itself is not a possessive prefix.
+    assert explicit_project("目的的石湾项目") == "目的的石湾"
+
+    side = "现在项目不好干，能有啥副业可以做"
+    conclusion = (
+        "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务，"
+        "重点识别口径冲突、对外表达风险和招标要点；应书面限定责任、不垫资且不承诺项目获批。"
+    )
+    assert explicit_project(side) == ""
+    assert supports_answer_requirements(side, conclusion, ())

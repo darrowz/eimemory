@@ -29,7 +29,8 @@ _NON_PROJECT_PREFIXES = frozenset({
     '现在', '目前', '当前', '这个', '那个', '本', '该', '上述', '有关', '相关',
     '所有', '全部', '任何', '其他', '其它', '某个', '某',
 })
-_LEADING_DEIXIS_DE = re.compile(r'^(?:现在|目前|当前|如今|眼下|今天|最近)的')
+# Leading time, possessive, or demonstrative phrase plus 的 is grammar, not the project name.
+_LEADING_DEIXIS_DE = re.compile(r'^(?:现在|目前|当前|如今|眼下|今天|最近|我们|你们|他们|她们|这个|那个|我|你|他|她)的')
 _MODEL_QUESTION = re.compile(r'型号|哪款|什么款|\b(?:model|which device)\b', re.I)
 _OBJECTS = (('phone', r'手机|电话|智能机|\b(?:phone|handset|smartphone)\b'),
             ('computer', r'电脑|笔记本|\b(?:laptop|computer)\b'),
