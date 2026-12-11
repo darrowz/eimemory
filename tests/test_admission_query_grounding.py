@@ -187,3 +187,38 @@ def test_preamble_project_complaint_does_not_block_side_hustle_focus():
     assert score >= 0.08, (score, reason)
     assert reason == "question_focus"
 
+
+def test_real_preamble_project_still_blocks_unrelated_side_hustle_conclusion():
+    from eimemory.retrieval.answer_requirements import (
+        explicit_project,
+        supports_answer_requirements,
+    )
+    from eimemory.recall.lexical import question_focus_terms
+
+    q = "石湾项目，能有啥副业可以做"
+    unrelated = (
+        "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务。"
+    )
+    assert question_focus_terms(q) == ("副业",)
+    assert explicit_project(q) == "石湾"
+    assert not supports_answer_requirements(q, unrelated, ())
+    assert supports_answer_requirements(
+        q, "石湾项目可以按次做材料审阅，不垫资。", ()
+    )
+
+
+def test_single_clause_project_in_focus_still_enforced():
+    from eimemory.retrieval.answer_requirements import (
+        explicit_project,
+        supports_answer_requirements,
+    )
+
+    q = "鸿睿项目有什么副业"
+    assert explicit_project(q) == "鸿睿"
+    assert not supports_answer_requirements(
+        q, "助手结论：较快变现的副业方向是按次审阅材料。", ()
+    )
+    assert supports_answer_requirements(
+        q, "鸿睿项目的副业方向是按次审阅材料。", ()
+    )
+

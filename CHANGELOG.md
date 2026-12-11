@@ -1,3 +1,8 @@
+## [1.15.120]
+
+### Fixed
+- Answer-requirement identity again uses the full query for explicit project/version constraints. A real project named in a preamble (「石湾项目，能有啥副业可以做」) must appear in evidence; time/deixis prefixes before 项目 (`现在`/`目前`/`当前`) remain non-identities via `explicit_project`, so「现在项目不好干，能有啥副业可以做」still delivers focus-matched assistant conclusions. Floor 0.08 and RelevanceAdmission unchanged. See `docs/releases/v1.15.120.md`.
+
 ## [1.15.119]
 
 ### Fixed

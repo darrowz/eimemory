@@ -363,26 +363,13 @@ def _supports_bound_attribute(query: str, evidence: str, attribute: str, aliases
     return False
 
 
-def _focus_bearing_clause(query: str, focuses: tuple[str, ...]) -> str:
-    """Clause that asks about the topic; preamble complaints are not identity."""
-    from eimemory.recall.lexical import _CLAUSE_SPLIT_RE
-    for clause in _CLAUSE_SPLIT_RE.split(str(query or "")):
-        clause = clause.strip()
-        if clause and any(focus in clause for focus in focuses):
-            return clause
-    return ""
-
-
 def supports_answer_requirements(query: str, evidence: str, aliases=()) -> bool:
-    # A Chinese question frame may sit after a preamble (现在项目不好干，能有啥副业…).
-    # Identity must follow the asked-about topic, not the preamble's false project.
-    from eimemory.recall.lexical import question_focus_terms
-    focuses = question_focus_terms(query)
-    identity_query = _focus_bearing_clause(query, focuses) if focuses else query
-    if not identity_query:
-        identity_query = query
+    # Project/version identity always comes from the full query. A real project
+    # named in a preamble (石湾项目，能有啥副业可以做) must still constrain
+    # evidence. Time/deixis before 项目 (现在/目前/当前) is already rejected by
+    # explicit_project, so the false「现在项目」identity does not return.
     attribute = requested_attribute(query)
-    if not supports_query_identity(identity_query, evidence, aliases):
+    if not supports_query_identity(query, evidence, aliases):
         return False
     if attribute in {'task_status', 'task_history'} and not supports_requested_attribute(attribute, evidence):
         return False
