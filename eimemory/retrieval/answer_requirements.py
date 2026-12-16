@@ -33,41 +33,92 @@ _NON_PROJECT_PREFIXES = frozenset({
 })
 # Structural rule for the span before 项目:
 #   project-identity := GrammarFrame* + ContentName (+ linking 的)?
-# GrammarFrame is closed-class specifier material (pronoun, speaker/group noun,
-# demonstrative, time/deixis, quantifier, ordinal/recency), each with optional 的,
-# plus of-marked selectors (evaluative adjective or locative-possessive shell + 的).
-# Strip every leading GrammarFrame and one trailing linking 的. Open-class content
-# such as 目的 in 目的的石湾项目 matches no frame and stays in the name. Frames are
-# grammatical classes, not a growing list of full "<phrase>的" strings.
-_PRONOUN = r'(?:我们|你们|他们|她们|它们|咱们|我|你|他|她|它|咱|您|俺|人家)'
-_SPEAKER_NOUN = r'(?:本人|自己|大家|各位|诸位)'
-_DEMONSTRATIVE = r'(?:这个|那个|这些|那些|这边|那边|这里|那里|这儿|那儿|此|该|本)'
-_TIME_PHRASE = (
-    r'(?:现在|目前|当前|如今|眼下|今天|昨天|前天|明天|最近|刚才|之前|以前|原来|本来|当时)'
+# GrammarFrame is closed-class specifier material (pronoun, optionally
+# pluralised with 们; speaker/group noun; demonstrative; time/deixis;
+# quantifier; ordinal/recency), each with optional 的, plus of-marked
+# selectors (evaluative adjective or locative-possessive shell + 的).
+# Matching is longest-frame, never first-alternation, so 本来/本次 win over 本.
+# Leading frames are peeled first; only then is a trailing 的 examined, and it
+# is dropped only as a linker between a multi-char name and 项目, never when it
+# ends a content word (新的目的项目 -> 目的, 目的, 别的) or when the material
+# before it is itself 的-final (目的的).
+# A bare single-char demonstrative/determinative (本/该/此/某) is a frame only
+# when nothing follows it (本项目); otherwise it may start a longer word or a
+# place phrase (本溪, 此刻, 本省, 该市, 某市) and stays. With 的 it is always a
+# frame (本的石湾项目). Bare single-char pronouns still frame a following name
+# (我石湾项目 -> 石湾).
+# Open-class content such as 目的 stays in the name. Frames are grammatical
+# classes, not a growing list of full "<phrase>的" strings.
+_PRONOUN_STEMS = (
+    '我们', '你们', '他们', '她们', '它们', '咱们', '人家',
+    '我', '你', '他', '她', '它', '咱', '您', '俺',
 )
-_QUANTIFIER = r'(?:所有|全部|任何|其他|其它|每个|各个|某个|某|一切)'
-_ORDINAL_RECENCY = r'(?:上次|本次|这次|那次|上一次|这一次)'
-_EVALUATIVE = r'(?:新|旧|老)'
-_LOCATIVE_SHELL = r'(?:手上|手里|手头|手边)'
-_FUNCTION_STEM = '|'.join((
-    _PRONOUN, _SPEAKER_NOUN, _DEMONSTRATIVE, _TIME_PHRASE, _QUANTIFIER, _ORDINAL_RECENCY,
-))
-_OF_MARKED_STEM = '|'.join((_EVALUATIVE, _LOCATIVE_SHELL))
-_LEADING_GRAMMAR_FRAME = re.compile(
-    r'^(?:(?:' + _FUNCTION_STEM + r')的?|(?:' + _OF_MARKED_STEM + r')的)'
+_FUNCTION_STEMS = _PRONOUN_STEMS + (
+    '本人', '自己', '大家', '各位', '诸位',
+    '这个', '那个', '这些', '那些', '这边', '那边', '这里', '那里', '这儿', '那儿',
+    '此', '该', '本',
+    '现在', '目前', '当前', '如今', '眼下', '今天', '昨天', '前天', '明天',
+    '最近', '刚才', '之前', '以前', '原来', '本来', '当时',
+    '所有', '全部', '任何', '其他', '其它', '每个', '各个', '某个', '某', '一切',
+    '上一次', '这一次', '上次', '本次', '这次', '那次',
 )
+_OF_MARKED_STEMS = ('新', '旧', '老', '手上', '手里', '手头', '手边')
+# Single-char demonstratives/determinatives that also begin content words.
+_BOUND_SINGLE_STEMS = frozenset({'此', '该', '本', '某'})
+_SINGLE_PRONOUNS = frozenset(stem for stem in _PRONOUN_STEMS if len(stem) == 1)
+
+
+def _frame_variants(stem: str) -> tuple[str, ...]:
+    """A single-char pronoun may be pluralised with 们 (俺们, 您们)."""
+    if stem in _SINGLE_PRONOUNS:
+        return (stem, stem + '们')
+    return (stem,)
+
+
+def _strip_trailing_linking_de(value: str) -> str:
+    """Drop a trailing linker 的 only between a multi-char name and 项目."""
+    if not value.endswith('的') or len(value) <= 1:
+        return value
+    before = value[:-1]
+    # 目的/别的: single char + 的 is the content word, not name+linker.
+    # 目的的: before is already 的-final content; keep the outer 的 with it.
+    if len(before) >= 2 and not before.endswith('的'):
+        return before
+    return value
+
+
+def _leading_grammar_frame_len(value: str) -> int:
+    """Longest GrammarFrame prefix length, or 0 if none applies."""
+    best = 0
+    for base in _FUNCTION_STEMS:
+        for stem in _frame_variants(base):
+            with_de = stem + '的'
+            if value.startswith(with_de) and len(with_de) > best:
+                best = len(with_de)
+            if value.startswith(stem) and len(stem) > best:
+                rest = value[len(stem):]
+                # Bare 本/该/此/某 only frame an empty remainder; a following
+                # character may belong to the same word (本溪, 此刻, 某市).
+                if stem in _BOUND_SINGLE_STEMS and rest != '':
+                    continue
+                best = len(stem)
+    for stem in _OF_MARKED_STEMS:
+        with_de = stem + '的'
+        if value.startswith(with_de) and len(with_de) > best:
+            best = len(with_de)
+    return best
 
 
 def _strip_project_grammar_frames(value: str) -> str:
-    """Peel GrammarFrame* and a trailing linking 的; keep open-class ContentName."""
-    if value.endswith('的') and len(value) > 1:
-        value = value[:-1]
+    """Peel GrammarFrame*, then a safe trailing linking 的; keep ContentName."""
     while value:
-        match = _LEADING_GRAMMAR_FRAME.match(value)
-        if not match:
+        frame_len = _leading_grammar_frame_len(value)
+        if frame_len <= 0:
             break
-        value = value[match.end():]
-    return value
+        value = value[frame_len:]
+    value = _strip_trailing_linking_de(value)
+    # A leftover linker fragment (他的的项目) names no project.
+    return '' if value == '的' else value
 _MODEL_QUESTION = re.compile(r'型号|哪款|什么款|\b(?:model|which device)\b', re.I)
 _OBJECTS = (('phone', r'手机|电话|智能机|\b(?:phone|handset|smartphone)\b'),
             ('computer', r'电脑|笔记本|\b(?:laptop|computer)\b'),

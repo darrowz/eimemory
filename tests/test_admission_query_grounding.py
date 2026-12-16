@@ -354,3 +354,68 @@ def test_project_identity_strips_stacked_grammar_frames():
     assert explicit_project(side) == ""
     assert supports_answer_requirements(side, conclusion, ())
 
+
+
+def test_project_identity_keeps_content_de_and_bound_single_char_stems():
+    """1.15.125: no regression versus 1.15.123; keep 1.15.124 frame peeling."""
+    from eimemory.retrieval.answer_requirements import (
+        explicit_project,
+        supports_answer_requirements,
+    )
+
+    shiwan = "助手结论：石湾项目可以按次提供审阅服务作为副业。"
+    unrelated = "助手结论：基于现有资料，较快变现的副业方向是按次提供可研和合作材料审阅服务。"
+
+    # Four 1.15.124 regressions: 的 ending a content word, 本 carved by a
+    # first-alternation match.
+    assert explicit_project("目的项目") == "目的"
+    assert explicit_project("别的项目") == "别的"
+    assert explicit_project("本次石湾项目") == "石湾"
+    assert explicit_project("本来石湾项目") == "石湾"
+    # Same class: content 的 after a peeled frame; 本/该/此/某 inside words.
+    for q, want in (
+        ("新的目的项目", "目的"),
+        ("我的目的项目", "目的"),
+        ("本来的目的项目", "目的"),
+        ("以前的别的项目", "别的"),
+        ("那次的目的项目", "目的"),
+        ("本溪项目进度", "本溪"),
+        ("本溪的项目", "本溪"),
+        ("本次本溪项目", "本溪"),
+        ("此刻的石湾项目", "此刻的石湾"),
+        ("本省石湾项目", "本省石湾"),
+        ("该市的石湾项目", "该市的石湾"),
+        ("某市石湾项目", "某市石湾"),
+        ("某些项目", "某些"),
+        ("俺们的石湾项目", "石湾"),
+    ):
+        assert explicit_project(q) == want, q
+
+    # Intended 1.15.124 improvements stay.
+    for q in (
+        "石湾的项目有什么副业",
+        "现在石湾项目有什么副业",
+        "我石湾项目有什么副业",
+        "我们现在的石湾项目有什么副业",
+        "那个新的石湾项目有什么副业",
+        "新的石湾项目有什么副业",
+        "昨天的石湾项目有什么副业",
+        "所有的石湾项目有什么副业",
+        "咱们的石湾项目有什么副业",
+        "本次的石湾项目有什么副业",
+        "本的石湾项目有什么副业",
+    ):
+        assert explicit_project(q) == "石湾", q
+        assert supports_answer_requirements(q, shiwan, ()), q
+        assert not supports_answer_requirements(q, unrelated, ()), q
+
+    # Must-keep cases.
+    assert explicit_project("目的的石湾项目") == "目的的石湾"
+    assert explicit_project("福建的项目") == "福建"
+    assert explicit_project("石湾项目") == "石湾"
+    for q in (
+        "我的项目", "咱们的项目", "本项目进度", "该项目进度", "本次项目",
+        "新的项目", "俺们项目", "他的的项目",
+        "现在项目不好干，能有啥副业可以做",
+    ):
+        assert explicit_project(q) == "", q
