@@ -1,3 +1,8 @@
+## [1.15.126]
+
+### Fixed
+- Capture-scope systemd repair no longer re-renders `EIMEMORY_CAPTURE_QUERY_SCOPES` into `95-release-scope-binding.conf` when `zzzzzzzz-eimemory-native-capture.conf` already points at `/etc/eimemory/native-capture.env`. systemd applies `Environment=` over `EnvironmentFile=` regardless of drop-in order, so a truncated CAPTURE list in the bindings drop-in silently dropped Feishu natural-traffic scopes (鸿睿/鸿泰) and left production recall without original queries for those agents. Repair now strips CAPTURE overrides from the bindings drop-in and leaves the native EnvironmentFile as the authority. See `docs/releases/v1.15.126.md`.
+
 ## [1.15.125]
 ### Fixed
 - `explicit_project` keeps the 1.15.124 structural `GrammarFrame* + ContentName` peeling but fixes its regressions: leading frames match longest-first, a trailing 的 is examined only after leading frames are peeled and dropped only as a linker after a multi-character name, and a bare 本/该/此/某 is a frame only when nothing follows it. 「目的项目」「别的项目」are 目的/别的; 「本次石湾项目」「本来石湾项目」「石湾的项目」「现在石湾项目」「我们现在的石湾项目」are 石湾; 「本溪项目」stays 本溪; 「新的目的项目」is 目的; 「俺们的石湾项目」is 石湾. 「目的的石湾项目」stays 「目的的石湾」; 「我的项目」「咱们的项目」「本项目进度」「现在项目不好干…」have no identity. Floor 0.08 and RelevanceAdmission unchanged. See `docs/releases/v1.15.125.md`.

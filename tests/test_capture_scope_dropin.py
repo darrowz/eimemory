@@ -291,3 +291,25 @@ def test_reviewed_manager_settings_preserve_the_rendered_exact_policy():
     env = settings['units'][unit]['environment']
     assert json.loads(env[KEY]) == scopes
     assert env['EIMEMORY_CAPTURE_ORIGINAL_QUERY'] == '0'
+
+def test_native_capture_file_strips_truncated_environment_override(tmp_path):
+    """Environment= CAPTURE in 95 must not override native-capture.env scopes."""
+    from deploy.repair_capture_scope_dropin import (
+        DROPIN, KEY, NATIVE_CAPTURE_SOURCE, repair_capture_dropin, render_capture_dropin,
+    )
+    target = tmp_path / DROPIN
+    target.parent.mkdir(parents=True)
+    target.write_bytes(render_capture_dropin(legacy_dropin().encode()))
+    target.chmod(0o600)
+    assert KEY in target.read_text()
+    source = tmp_path / NATIVE_CAPTURE_SOURCE
+    source.parent.mkdir(parents=True, exist_ok=True)
+    source.write_text("[Service]\nEnvironmentFile=/etc/eimemory/native-capture.env\n")
+    source.chmod(0o644)
+    result = repair_capture_dropin(tmp_path)
+    assert result["capture_scope_dropin"] == "rendered"
+    text = target.read_text()
+    assert KEY not in text
+    assert "EIMEMORY_CAPTURE_ORIGINAL_QUERY" not in text
+    assert source.read_text().startswith("[Service]")
+    assert repair_capture_dropin(tmp_path, check_only=True)["capture_scope_dropin"] == "validated"

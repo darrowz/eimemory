@@ -86,6 +86,53 @@ def native_capture_dropin(payload: bytes) -> bytes:
     return payload
 
 
+
+def render_binding_dropin_preferring_native_file(payload: bytes) -> bytes:
+    """Drop CAPTURE_* Environment= lines when native-capture.env is the authority.
+
+    systemd applies Environment= over EnvironmentFile= regardless of drop-in
+    order. A truncated CAPTURE list in 95-release-scope-binding.conf therefore
+    silently wins over /etc/eimemory/native-capture.env and drops Feishu
+    natural-traffic scopes, so production recall never stores original queries
+    for those agents. When the native-capture EnvironmentFile drop-in is
+    present, strip CAPTURE overrides from the bindings drop-in and leave only
+    release-scope bindings.
+    """
+
+    text = payload.decode('utf-8')
+    if len(payload) > 65536 or '\0' in text or '\r' in text or not text.endswith('\n'):
+        raise ValueError('capture_scope_dropin_invalid')
+    lines: list[str] = []
+    section = ''
+    for line in text.splitlines(keepends=True):
+        stripped = line.strip()
+        if stripped.startswith('['):
+            section = stripped
+        if (
+            section == '[Service]'
+            and stripped.startswith('Environment=')
+            and not stripped.startswith(('#', ';'))
+            and (
+                f'{KEY}=' in stripped
+                or 'EIMEMORY_CAPTURE_ORIGINAL_QUERY=' in stripped
+            )
+        ):
+            continue
+        lines.append(line)
+    rendered = ''.join(lines)
+    for line in rendered.splitlines():
+        stripped = line.strip()
+        if (
+            stripped.startswith('Environment=')
+            and not stripped.startswith(('#', ';'))
+            and (f'{KEY}=' in stripped or 'EIMEMORY_CAPTURE_ORIGINAL_QUERY=' in stripped)
+        ):
+            raise ValueError('capture_scope_dropin_invalid')
+    if not rendered.endswith('\n'):
+        raise ValueError('capture_scope_dropin_invalid')
+    return rendered.encode('utf-8')
+
+
 def _remove_obsolete_mirror(root: Path) -> None:
     target = root / OBSOLETE_MIRROR
     if not target.is_file() or target.is_symlink():
@@ -155,11 +202,16 @@ def repair_capture_dropin(root: Path, *, check_only: bool = False) -> dict:
     writer = importlib.util.module_from_spec(spec)
     spec.loader.exec_module(writer)
     target = root / DROPIN
-    configured = writer.write_payload_refresh(target, render_capture_dropin,
+    native_present = (root / NATIVE_CAPTURE_SOURCE).is_file()
+    # Prefer EnvironmentFile=/etc/eimemory/native-capture.env whenever that
+    # drop-in exists. Rendering CAPTURE into 95 would override it at runtime.
+    render = (render_binding_dropin_preferring_native_file
+              if native_present else render_capture_dropin)
+    configured = writer.write_payload_refresh(target, render,
         check_only=check_only, missing_ok=True)
     if not check_only:
         _remove_obsolete_mirror(root)
-    if not configured and not (root / NATIVE_CAPTURE_SOURCE).is_file():
+    if not configured and not native_present:
         # Do not create an allowlist or enable capture on an unconfigured host.
         return {'capture_scope_dropin': 'not_configured'}
     _sync_native_capture(root, writer, check_only=check_only)
