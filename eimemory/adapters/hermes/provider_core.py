@@ -514,36 +514,20 @@ class HermesMemoryProviderCore:
             self._complete_prefetch(key)
 
     def queue_prefetch(self, query: str, *, session_id: str = "") -> None:
-        normalized_query = _bounded_text(query, 8_000)
-        if not self._active or not normalized_query:
-            return
-        if not self._prefetch_handoff_ready():
-            return
-        effective_session = str(session_id or self._session_id)
-        key = self._prefetch_key(effective_session, normalized_query)
-        with self._lock:
-            if key in self._inflight_prefetch:
-                return
-            self._inflight_prefetch[key] = threading.Event()
-            self._inflight_prefetch_waiters[key] = 0
-            if self._prefetch_thread is not None and self._prefetch_thread.is_alive():
-                previous = self._pending_prefetch
-                if previous is not None:
-                    previous_waiter = self._inflight_prefetch.pop(previous[0], None)
-                    self._inflight_prefetch_results.pop(previous[0], None)
-                    self._inflight_prefetch_waiters.pop(previous[0], None)
-                    if previous_waiter is not None:
-                        previous_waiter.set()
-                self._pending_prefetch = (key, normalized_query, effective_session)
-                return
-            worker = spawn_owned_thread(
-                target=self._prefetch_worker,
-                args=(key, normalized_query, effective_session),
-                daemon=True,
-                name="eimemory-hermes-prefetch",
-            )
-            self._prefetch_thread = worker
-            worker.start()
+        """Ignore post-turn speculative prefetch requests from the host.
+
+        Hermes invokes queue_prefetch_all(user_text) from
+        _sync_external_memory_for_turn after a completed turn has already
+        finished and post_llm_call has run.  Running adapter.proactive_prefetch
+        speculatively with no waiting turn would persist a phantom decision whose
+        context is immediately discarded (ever_injected=0, not_used),
+        pollute query-input capture and natural-recall review, and mutate
+        session.volunteered_refs to poison session deduplication on the next
+        real turn.  Real turns fetch synchronously via prefetch() before
+        the model call.
+        """
+        del query, session_id
+        return
 
     def sync_turn(
         self,

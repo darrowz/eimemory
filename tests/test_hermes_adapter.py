@@ -158,7 +158,7 @@ def test_hermes_untrusted_outbox_explains_blocked_sampling_and_recovers(
         status = json.loads(provider.handle_tool_call("eimemory_status", {}))
         diagnostic = status["adapter_local"]["automatic_prefetch"]
         assert diagnostic == {
-            "blocked": True, "blocked_reason": "outbox_unavailable", "blocked_count": 3,
+            "blocked": True, "blocked_reason": "outbox_unavailable", "blocked_count": 2,
         }
         warnings = [record.message for record in caplog.records
                     if "automatic prefetch handoff" in record.message]
@@ -175,7 +175,7 @@ def test_hermes_untrusted_outbox_explains_blocked_sampling_and_recovers(
         assert provider.prefetch("private-query-after-repair")
         status = json.loads(provider.handle_tool_call("eimemory_status", {}))
         assert status["adapter_local"]["automatic_prefetch"] == {
-            "blocked": False, "blocked_reason": "", "blocked_count": 3,
+            "blocked": False, "blocked_reason": "", "blocked_count": 2,
         }
         warnings = [record.message for record in caplog.records
                     if "automatic prefetch handoff" in record.message]
@@ -441,9 +441,9 @@ def test_hermes_background_prefetch_cannot_become_ghost_pending_for_a_different_
     provider.initialize("hermes-session", agent_workspace="embodied", agent_context="primary")
     provider.queue_prefetch("old background query", session_id="hermes-session")
     provider.shutdown()
-    cleanup_terminals = [
-        params for method, params in client.calls if method == "adapter.proactive_terminal"
-    ]
+
+    assert [p for m, p in client.calls if m == "adapter.proactive_prefetch"] == []
+    assert [p for m, p in client.calls if m == "adapter.proactive_terminal"] == []
 
     provider.on_post_llm_call(
         user_message="new unrelated query",
@@ -454,9 +454,7 @@ def test_hermes_background_prefetch_cannot_become_ghost_pending_for_a_different_
     terminals = [params for method, params in client.calls if method == "adapter.proactive_terminal"]
     completed = [params for method, params in client.calls if method == "adapter.proactive_complete_turn"]
 
-    assert len(cleanup_terminals) == 1
-    assert cleanup_terminals[0]["decision_id"] == "pd:hermes-turn"
-    assert terminals == cleanup_terminals
+    assert terminals == []
     assert completed[-1]["user_summary"] == "new unrelated query"
     assert completed[-1]["turn_id"].startswith("hermes-turn-")
 
@@ -1030,19 +1028,20 @@ def test_hermes_provider_is_fail_open_when_primary_rpc_is_unavailable() -> None:
     assert provider._outbox.status()["pending_writes"] == 2
 
 
-def test_hermes_prefetch_queue_is_single_worker_and_cache_bounded() -> None:
+def test_hermes_post_turn_queue_prefetch_is_noop_and_does_not_create_phantom_decisions() -> None:
     client = FakeClient()
     provider = HermesMemoryProviderCore(client=client, max_prefetch_cache_entries=3)
     provider.initialize("hermes-session", agent_workspace="embodied", agent_context="primary")
 
+    # Simulate Hermes _sync_external_memory_for_turn calling queue_prefetch after a completed turn.
     for index in range(8):
         provider.queue_prefetch(f"query-{index}", session_id="hermes-session")
     provider.shutdown()
 
-    assert provider.prefetch_cache_size <= 3
+    assert provider.prefetch_cache_size == 0
     assert provider.background_worker_count == 0
-    prefetch_queries = [params["query"] for method, params in client.calls if method == "adapter.proactive_prefetch"]
-    assert "query-7" in prefetch_queries
+    assert [p for m, p in client.calls if m == "adapter.proactive_prefetch"] == []
+    assert [p for m, p in client.calls if m == "adapter.proactive_terminal"] == []
 
 
 def test_hermes_prefetch_single_flight_deduplicates_same_hot_key(monkeypatch) -> None:
@@ -1053,6 +1052,8 @@ def test_hermes_prefetch_single_flight_deduplicates_same_hot_key(monkeypatch) ->
             self.call_count = 0
 
         def call_or_bypass(self, method: str, params: dict) -> dict:
+            if method == "adapter.proactive_terminal":
+                return {"ok": True, "bypassed": False, "result": {"ok": True}}
             assert method == "adapter.proactive_prefetch"
             self.call_count += 1
             self.started.set()
@@ -1066,7 +1067,11 @@ def test_hermes_prefetch_single_flight_deduplicates_same_hot_key(monkeypatch) ->
     client = BlockingPrefetchClient()
     provider = HermesMemoryProviderCore(client=client)
     provider.initialize("hermes-session", agent_workspace="embodied", agent_context="primary")
-    provider.queue_prefetch("same hot query", session_id="hermes-session")
+    owner_result: list[str] = []
+    owner = threading.Thread(
+        target=lambda: owner_result.append(provider.prefetch("same hot query", session_id="hermes-session"))
+    )
+    owner.start()
     assert client.started.wait(timeout=1.0)
     joined = threading.Event()
     waiter = next(iter(provider._inflight_prefetch.values()))
@@ -1084,10 +1089,13 @@ def test_hermes_prefetch_single_flight_deduplicates_same_hot_key(monkeypatch) ->
     reader.start()
     assert joined.wait(timeout=1.0)
     client.release.set()
+    owner.join(timeout=2.0)
     reader.join(timeout=2.0)
     provider.shutdown()
 
+    assert owner.is_alive() is False
     assert reader.is_alive() is False
+    assert owner_result == ["single-flight context"]
     assert result == ["single-flight context"]
     assert client.call_count == 1
     assert provider.background_worker_count == 0

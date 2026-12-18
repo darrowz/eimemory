@@ -1,3 +1,8 @@
+## [1.15.127]
+
+### Fixed
+- `HermesMemoryProviderCore.queue_prefetch()` no longer calls `adapter.proactive_prefetch` for Hermes's post-turn speculative `queue_prefetch_all(user_text)` hook (`_sync_external_memory_for_turn`). That hook fires *after* a completed turn has already finished and `post_llm_call` has closed; running `adapter.proactive_prefetch` with no waiting model turn created phantom `proactive_decisions` (`ever_injected=0`, `volunteered -> not_used`), polluted `proactive_query_input_vault` and nightly natural-recall review with `not_delivered` / `session_deduped_prior_delivery` records, and mutated `session.volunteered_refs` to poison session deduplication for the next real turn while discarding the returned context immediately. Real turns continue to fetch synchronously via `prefetch()` right before the LLM call. See `docs/releases/v1.15.127.md`.
+
 ## [1.15.126]
 
 ### Fixed

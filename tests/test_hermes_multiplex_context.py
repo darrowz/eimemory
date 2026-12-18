@@ -410,8 +410,6 @@ def test_provider_and_effect_worker_entrypoints_preserve_request_context(native_
         monkeypatch.setattr(provider._outbox,'entries',lambda kind:['write-fixture'] if kind=='write' else [])
         monkeypatch.setattr(provider,'_write_worker',lambda *args:record('write'))
         provider._start_write_worker()
-        monkeypatch.setattr(provider,'_prefetch_worker',lambda *args:record('prefetch'))
-        provider.queue_prefetch('prior work')
         provider._receipt_handoff=SimpleNamespace(list_ids=lambda **kwargs:['receipt'])
         provider._verified_host_turns[('shared-session','turn')]='verified'
         monkeypatch.setattr(provider,'_close_host_turn',lambda **kwargs:record('task-end'))
@@ -424,10 +422,10 @@ def test_provider_and_effect_worker_entrypoints_preserve_request_context(native_
         observer.request_flush()
     with native_profiles.activate('teammate-b',settings={'request-marker':'foreign-request'}):
         release.set()
-        for worker in (provider._write_thread,provider._prefetch_thread,provider._auto_task_end_thread,observer.worker):
+        for worker in (provider._write_thread,provider._auto_task_end_thread,observer.worker):
             worker.join(timeout=5)
             assert not worker.is_alive()
-    assert {kind for kind,home,marker in seen}=={'write','prefetch','task-end','effect'}
+    assert {kind for kind,home,marker in seen}=={'write','task-end','effect'}
     assert {(home,marker) for kind,home,marker in seen}=={(str(native_profiles.homes['teammate-a']),'owned-request')}
     # The fake effect queue is not a real delivery and must not be persisted.
     observer.pending.clear()
