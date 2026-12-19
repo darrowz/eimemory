@@ -145,3 +145,103 @@ def test_catalog_has_provider_specific_cases_and_binding_selectors() -> None:
     assert len(catalog.list_cases(capability_id="memory.recall")) == 2
     assert hermes.binding_selector == {"binding_ids": (HERMES_BINDING_ID,)}
     assert openclaw.binding_selector == {"binding_ids": (OPENCLAW_BINDING_ID,)}
+
+
+def test_hongtu_recall_executor_retries_once_on_transient_unavailable(monkeypatch) -> None:
+    @dataclass
+    class _ExplainedBundle:
+        items: list[_Record]
+        rules: list[_Record]
+        reflections: list[_Record]
+        confidence: float
+        explanation: dict[str, Any]
+
+    class _FlakyMemory:
+        def __init__(self) -> None:
+            self.scope = ScopeRef.from_dict(RUNTIME_SCOPE)
+            self.calls: list[dict[str, Any]] = []
+
+        def recall(self, **kwargs: Any) -> _ExplainedBundle:
+            self.calls.append(kwargs)
+            if len(self.calls) == 1:
+                return _ExplainedBundle([], [], [], 0.0, {"retrieval_status": "unavailable"})
+            return _ExplainedBundle([_Record(self.scope)], [], [], 0.81, {"retrieval_status": "evidence_found"})
+
+    class _FlakyRuntime:
+        def __init__(self) -> None:
+            self.memory = _FlakyMemory()
+
+    monkeypatch.setattr("eimemory.evaluation.hongtu_catalog.time.sleep", lambda _s: None)
+    runtime = _FlakyRuntime()
+    result = evaluate_memory_recall(
+        {"query": "eimemory", "limit": 8},
+        {"scope": dict(RUNTIME_SCOPE), "catalog_case_id": CASE_ID},
+        runtime,
+    )
+    assert len(runtime.memory.calls) == 2
+    assert result["result_count"] == 1
+    assert result["execution_ok"] is True
+
+
+def test_hongtu_recall_executor_does_not_retry_genuine_no_evidence(monkeypatch) -> None:
+    @dataclass
+    class _ExplainedBundle:
+        items: list[_Record]
+        rules: list[_Record]
+        reflections: list[_Record]
+        confidence: float
+        explanation: dict[str, Any]
+
+    class _EmptyMemory:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def recall(self, **kwargs: Any) -> _ExplainedBundle:
+            self.calls.append(kwargs)
+            return _ExplainedBundle([], [], [], 0.0, {"retrieval_status": "no_evidence"})
+
+    class _EmptyRuntime:
+        def __init__(self) -> None:
+            self.memory = _EmptyMemory()
+
+    monkeypatch.setattr("eimemory.evaluation.hongtu_catalog.time.sleep", lambda _s: None)
+    runtime = _EmptyRuntime()
+    result = evaluate_memory_recall(
+        {"query": "eimemory", "limit": 8},
+        {"scope": dict(RUNTIME_SCOPE), "catalog_case_id": CASE_ID},
+        runtime,
+    )
+    assert len(runtime.memory.calls) == 1
+    assert result["result_count"] == 0
+
+
+def test_hongtu_recall_executor_fails_honestly_when_persistently_unavailable(monkeypatch) -> None:
+    @dataclass
+    class _ExplainedBundle:
+        items: list[_Record]
+        rules: list[_Record]
+        reflections: list[_Record]
+        confidence: float
+        explanation: dict[str, Any]
+
+    class _DownMemory:
+        def __init__(self) -> None:
+            self.calls: list[dict[str, Any]] = []
+
+        def recall(self, **kwargs: Any) -> _ExplainedBundle:
+            self.calls.append(kwargs)
+            return _ExplainedBundle([], [], [], 0.0, {"retrieval_status": "unavailable"})
+
+    class _DownRuntime:
+        def __init__(self) -> None:
+            self.memory = _DownMemory()
+
+    monkeypatch.setattr("eimemory.evaluation.hongtu_catalog.time.sleep", lambda _s: None)
+    runtime = _DownRuntime()
+    result = evaluate_memory_recall(
+        {"query": "eimemory", "limit": 8},
+        {"scope": dict(RUNTIME_SCOPE), "catalog_case_id": CASE_ID},
+        runtime,
+    )
+    assert len(runtime.memory.calls) == 2
+    assert result["result_count"] == 0

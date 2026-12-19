@@ -1,3 +1,8 @@
+## [1.15.128]
+
+### Fixed
+- `eimemory/evaluation/hongtu_catalog.py` (`evaluate_memory_recall`) now performs one bounded retry (0.5s backoff) **only** when `bundle.explanation["retrieval_status"] == "unavailable"` (transient SQLite lock contention / read-deadline exhaustion under concurrent nightly maintenance jobs such as `eimemory-vector-sync` and `eimemory-l1-extract`). Genuine empty recall (`no_evidence`) is never retried, persistent `unavailable` still fails with `result_count=0`, and all recall thresholds, `non_exact_min_grounding=0.08`, and `RelevanceAdmission` (`fused_order`) remain unchanged. See `docs/releases/v1.15.128.md`.
+
 ## [1.15.127]
 
 ### Fixed

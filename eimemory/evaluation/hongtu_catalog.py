@@ -9,6 +9,7 @@ boundary.
 from __future__ import annotations
 
 import os
+import time
 
 from collections.abc import Mapping
 from typing import Any
@@ -163,16 +164,28 @@ def evaluate_memory_recall(
     if not callable(recall):
         raise RuntimeError("runtime memory recall is unavailable")
 
-    bundle = recall(
-        query=query,
-        scope=dict(expected_scope),
-        task_context={
-            "task_type": "catalog.memory_recall_probe",
-            "recall_profile": "precision",
-            "catalog_case_id": catalog_case_id,
-        },
-        limit=limit,
-    )
+    # Retry once only when the recall engine reports a transient
+    # retrieval_status == "unavailable" (e.g. SQLite lock contention /
+    # read-deadline exhaustion under concurrent nightly maintenance). Genuine
+    # empty results ("no_evidence") are never retried, and persistent
+    # unavailability still fails with result_count=0.
+    bundle = None
+    for attempt in range(2):
+        bundle = recall(
+            query=query,
+            scope=dict(expected_scope),
+            task_context={
+                "task_type": "catalog.memory_recall_probe",
+                "recall_profile": "precision",
+                "catalog_case_id": catalog_case_id,
+            },
+            limit=limit,
+        )
+        explanation = getattr(bundle, "explanation", None)
+        status = explanation.get("retrieval_status") if isinstance(explanation, Mapping) else None
+        if status != "unavailable" or attempt == 1:
+            break
+        time.sleep(0.5)
     lanes = (
         tuple(getattr(bundle, "items", ()) or ()),
         tuple(getattr(bundle, "rules", ()) or ()),
