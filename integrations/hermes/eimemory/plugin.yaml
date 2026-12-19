@@ -1,4 +1,4 @@
 name: eimemory
-version: 1.15.129
+version: 1.15.130
 description: Scoped local-first memory provider for Hermes Agent through authenticated eimemory RPC.
 kind: exclusive

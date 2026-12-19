@@ -1,3 +1,8 @@
+## [1.15.130] - 2026-12-19
+
+### Fixed
+- **User-level Runtime Manager enrollment socket startup race** (\`deploy/runtime_manager_current_user.py\`): \`verify_controller()\` now waits up to 5.0 seconds (50 ms polling) for \`bridge.sock\` to be bound after \`systemctl --user start eimemory-runtime-manager.service\` (\`Type=simple\`), while re-checking that \`ActiveState=active\` and \`MainPID\`/\`InvocationID\` remain unchanged so exited processes still fail fast.
+
 ## [1.15.129]
 
 ### Fixed
