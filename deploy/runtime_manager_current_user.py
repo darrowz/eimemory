@@ -1211,3 +1211,121 @@ def finish_pending(args,op,files,manifest,account,helper,contract,epoch):
             raise ValueError('current_enrollment_forward_authority_changed')
         # Stable controller/selector material is immutable. Business authority
         # and runtime policy may have legitimately advanced after publication.
+        fixed={name:item for name,item in put.items() if name.startswith(str(code)+'/') or name in {
+            str(authority/'installation.v1.json'),str(authority/'hermes-topology-intent.v1.json'),str(state/'activation-signing.key'),
+            str(home/'.config/systemd/user/eimemory-runtime-manager.service')}}
+        Publication(op,archive,uid,gid,fixed).verify()
+        proof=verify_controller(op,environment,current,Path('/run/user')/str(uid)/'eimemory-manager/bridge.sock',code)
+        with op.user_operator_profile():
+            module=op.execute_reviewed_module('fresh_bridge',code/'runtime_manager_bridge.py',files['runtime_manager_bridge.py'])
+        bridge=module.Bridge(contract,registry=authority/'runtime-manager.v1.json',state=state)
+        intent=bridge.registered_topology(current)[0]
+        if current_phase=='completed':
+            return {'complete':True,'already_enrolled':True,'enrollment_id':archive.name,'completed_forward':False,
+                'historical_custody_recovered':False,'release_accepted':False,'autonomous_repair_credit':False}
+        if current!=initial:raise ValueError('current_enrollment_forward_registry_changed')
+        jobs=[]
+        for path in sorted((state/'jobs').glob('*.json')):
+            if len(jobs)>=128:raise ValueError('current_enrollment_forward_job_inventory_limit')
+            jobs.append(bridge.record(contract.hex_value(path.stem,64,'current_enrollment_forward_job_invalid')))
+        # The Bridge forbids all job submission/registry publication until
+        # birth completes. Any such file now is foreign/ambiguous, preserved
+        # for review rather than interpreted as a legitimate evolution chain.
+        if jobs:raise ValueError('current_enrollment_forward_job_state_preserved')
+        pointer=state/'active-transition.json'
+        if os.path.lexists(pointer):
+            value=op.strict(op.owned_bytes(pointer,uid))
+            raise ValueError('current_enrollment_forward_transition_unbound')
+        preserved_receipts=[]
+        for path in sorted((state/'activation-receipts').glob('*.json')):
+            raw=op.owned_bytes(path,uid)
+            bridge.verify_activation(path.stem,sha256(raw).hexdigest());preserved_receipts.append(path.stem)
+            if len(preserved_receipts)>4096:raise ValueError('current_enrollment_forward_receipt_inventory_limit')
+        original=op.strict(op.owned_bytes(archive/'authority-snapshot.json',uid,64*1024*1024))
+        roots={}
+        for name in ('identity','subject-projection'):
+            path=authority/name
+            if not path.exists():
+                if name in original['identity_roots']:raise ValueError('current_enrollment_forward_identity_missing')
+                continue
+            item=original['publication'].get(str(path/'requests.jsonl'))
+            prefix=contents(item) if item is not None else b''
+            roots[name]={'path':str(path),'prefix_size':len(prefix),'prefix_sha256':sha256(prefix).hexdigest()}
+        result=subprocess.run([str(Path('/opt/eimemory/releases')/current['runtime_commit']/'.venv/bin/python'),'-I','-B','-c',
+            FORWARD_PROBE,str(Path('/opt/eimemory/releases')/current['runtime_commit'])],input=op.canonical(roots),
+            env=probe_environment(uid,native['authority_environment'],user_mode=True),capture_output=True,timeout=60)
+        if result.returncode:raise ValueError('current_enrollment_forward_identity_invalid')
+        identities=op.strict(result.stdout)
+        restore(op,environment,native,[name for name,item in initial['units'].items() if item['installed']])
+        bridge.native_topology_snapshot(current,intent['main_gateway'],intent['retired_gateways'])
+        observation={'schema':'eimemory.current_user_forward_observation.v1','plan_sha256':args.expected_plan_sha256,
+            'controller':proof,'registry_generation':current['generation'],
+            'preserved_activation_receipts':preserved_receipts,'identity_observation':identities,
+            'existing_job_keys':[],'runtime_resume_deferred_to_registered_job':False,
+            'release_accepted':False,'historical_custody_recovered':False,'autonomous_repair_credit':False}
+        if current_phase=='published':
+            op.archive_write(archive/('forward-observation-'+contract.digest(observation)+'.json'),op.canonical(observation),uid)
+            journal['phase']='completed';op.write(archive/'journal.json',op.canonical(journal),uid,0o600)
+        return {'complete':True,'already_enrolled':current_phase=='completed','enrollment_id':archive.name,
+            'completed_forward':True,'runtime_resume_deferred_to_registered_job':False,
+            'preserved_activation_receipts':len(preserved_receipts),'historical_custody_recovered':False,
+            'release_accepted':False,'autonomous_repair_credit':False}
+
+
+def recover(args,op,files,manifest,account,helper,contract,epoch):
+    """Roll back only an authenticated incomplete current enrollment."""
+    uid=account.pw_uid;home=Path(account.pw_dir);state=home/'.local/state/eimemory/control-plane'
+    epoch.hexadecimal(args.enrollment_id,32)
+    archive=state/'current-enrollments'/args.enrollment_id
+    if not os.path.lexists(archive):return recover_unpublished(args,op,account,helper,state)
+    helper.trusted_directory(archive,private=True)
+    if not getattr(args,'expected_plan_sha256',None):raise ValueError('current_enrollment_published_plan_review_required')
+    plan_raw=op.reviewed(archive/'plan.json',args.expected_plan_sha256,65536);plan=op.strict(plan_raw)
+    epoch.validate_plan(plan,uid=uid,gid=account.pw_gid)
+    if plan['bundle_sha256']!=args.expected_bundle_sha256:raise ValueError('current_enrollment_recovery_bundle_mismatch')
+    environment={'PATH':'/usr/bin:/bin','LC_ALL':'C','XDG_RUNTIME_DIR':'/run/user/'+str(uid),
+                 'DBUS_SESSION_BUS_ADDRESS':'unix:path=/run/user/'+str(uid)+'/bus'}
+    with op.operator_lock(helper,state/'lifecycle.lock'):
+        # Authenticate the pending epoch before considering any service action.
+        # An unrelated or already advanced controller must remain untouched.
+        put,journal,native=recovery_material(op,archive,plan,home,uid,account.pw_gid,contract,epoch)
+        barrier=state/'controller-installation.json';expected_barrier=barrier_bytes(op,plan)
+        verify_barrier(op,barrier,expected_barrier,uid,missing_ok=True)
+        initial=contract.validate_registry(op.strict(op.owned_bytes(archive/'registry.initial.json',uid)))
+        if journal['phase']=='rolled_back' and os.path.lexists(archive/'rollback-complete.json'):
+            validate_rollback_seal(op,archive,plan,uid,epoch)
+            for name,before in journal['before'].items():
+                if record(name,owners={uid})!=before:raise ValueError('current_enrollment_rollback_evolved')
+            op.stopped_controller(environment)
+            for name,original in native['units'].items():
+                current=op.native_state(name,['ActiveState','UnitFileState'],environment)
+                if current['UnitFileState']!=original['UnitFileState'] or original['ActiveState']=='active' and current['ActiveState']!='active':
+                    raise ValueError('current_enrollment_rollback_native_changed')
+            return {'rolled_back':True,'already_rolled_back':True,'enrollment_id':archive.name,
+                    'historical_custody_recovered':False,'release_accepted':False,'autonomous_repair_credit':False}
+        try:op.stopped_controller(environment)
+        except ValueError as error:
+            if str(error)!='user_install_controller_must_be_stopped':raise
+            if journal['phase']!='published':raise ValueError('current_enrollment_recovery_foreign_controller') from error
+            policy=op.execute_reviewed_module('recover_live_gateway_writer',home/'.local/lib/eimemory/control-plane/runtime_manager_user_policy.py',files['runtime_manager_user_policy.py'])
+            Publication(op,archive,uid,account.pw_gid,put,journal=journal,gateway_writer=policy.write_user_metadata).verify()
+            if any((state/'jobs').glob('*.json')) or os.path.lexists(state/'active-transition.json'):
+                raise ValueError('current_enrollment_recovery_new_work_preserved')
+            proof=verify_controller(op,environment,initial,Path('/run/user')/str(uid)/'eimemory-manager/bridge.sock',
+                                    home/'.local/lib/eimemory/control-plane')
+            op.archive_write(archive/'controller-before-recovery.json',op.canonical(proof),uid)
+            systemctl(environment,'stop','eimemory-runtime-manager.service')
+            op.stopped_controller(environment)
+        with op.operator_lock(helper,state/'bridge.lock'):
+            verify_barrier(op,barrier,expected_barrier,uid,missing_ok=True)
+            policy=op.execute_reviewed_module('recover_gateway_writer',home/'.local/lib/eimemory/control-plane/runtime_manager_user_policy.py',files['runtime_manager_user_policy.py'])
+            transaction=Publication(op,archive,uid,account.pw_gid,put,journal=journal,gateway_writer=policy.write_user_metadata)
+            units=[name for name,item in native['units'].items() if item['LoadState']=='loaded']
+            ensure_barrier(op,barrier,expected_barrier,uid)
+            quiesce(op,environment,native,units)
+            transaction.rollback();systemctl(environment,'daemon-reload')
+            remove_barrier(op,barrier,expected_barrier,uid)
+            restore(op,environment,native,units)
+            seal_rollback(op,archive,plan,uid,epoch)
+            return {'rolled_back':True,'enrollment_id':archive.name,'historical_custody_recovered':False,
+                    'release_accepted':False,'autonomous_repair_credit':False}

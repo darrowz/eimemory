@@ -1,3 +1,8 @@
+## [1.15.131] - 2026-12-19
+
+### Fixed
+- **Restore trailing helpers in deploy/runtime_manager_current_user.py**: Restored finish_pending() and trailing CLI helpers while preserving the verify_controller() socket-bind wait fix introduced in 1.15.130.
+
 ## [1.15.130] - 2026-12-19
 
 ### Fixed
