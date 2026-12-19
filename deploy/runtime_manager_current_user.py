@@ -754,7 +754,19 @@ def verify_controller(op,environment,value,socket_path,code):
     request={'schema':'eimemory.runtime_manager_request.v1','operation':'unit_state',
              'registry_generation':value['generation'],'unit':'eimemory-rpc.service','properties':['LoadState']}
     with socket.socket(socket.AF_UNIX,socket.SOCK_STREAM) as stream:
-        stream.settimeout(15);stream.connect(str(socket_path))
+        stream.settimeout(15)
+        while True:
+            try:
+                stream.connect(str(socket_path))
+                break
+            except (FileNotFoundError, ConnectionRefusedError):
+                if time.monotonic()>=deadline:
+                    raise
+                current=op.native_state('eimemory-runtime-manager.service',['ActiveState','MainPID','InvocationID'],environment)
+                if (current.get('ActiveState')!='active' or current.get('MainPID')!=state['MainPID']
+                        or current.get('InvocationID')!=state['InvocationID']):
+                    raise
+                time.sleep(0.05)
         pid,peer_uid,_gid=struct.unpack('3i',stream.getsockopt(socket.SOL_SOCKET,socket.SO_PEERCRED,12))
         if pid!=int(state['MainPID']) or peer_uid!=uid:raise ValueError('current_enrollment_controller_peer_invalid')
         raw=op.canonical(request);stream.sendall(struct.pack('>I',len(raw))+raw)

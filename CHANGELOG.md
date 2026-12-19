@@ -1,3 +1,9 @@
+## [1.15.132] - 2026-12-19
+
+### Fixed
+- **User-mode systemd InaccessiblePaths for optional managed-incident-proof.key** (deploy/build_runtime_manager_bundle.py): Prefix managed-incident-proof.key with - in InaccessiblePaths= so services start cleanly when managed incident authority is not enabled.
+- **User Runtime Manager bridge socket listen race** (deploy/runtime_manager_current_user.py): Retry ConnectionRefusedError/FileNotFoundError within the bounded 5.0s startup deadline in verify_controller().
+
 ## [1.15.131] - 2026-12-19
 
 ### Fixed
