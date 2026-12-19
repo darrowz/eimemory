@@ -21,6 +21,7 @@ DEFAULT_ALLOWED_PATH_GLOBS: tuple[str, ...] = (
 # Legacy exact pins outside the default directory trees (runtime-identity plan).
 DEFAULT_EXACT_ALLOW_FILES: tuple[str, ...] = (
     "deploy/runtime_identity_policy.py",
+    "deploy/refresh_user_control_plane_commit.py",
 )
 
 # Hard denials. Exact pins may bypass these directory denials after deny-self.

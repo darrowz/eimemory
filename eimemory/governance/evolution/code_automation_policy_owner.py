@@ -392,7 +392,7 @@ def ensure_native_incident_policy(runtime: Any, *, scope: ScopeRef | Mapping[str
                     if path.exists() and _private_json(path).get('policy_digest') == current_digest:
                         matching_intent = True
                         break
-            if not matching_intent:
+            if not matching_intent and _find_orphaned_owner_intent(state, destination, current_digest) is None:
                 return {'ok': True, 'status': 'manual_policy_preserved', 'repair_complete': False}
         now = datetime.now(timezone.utc)
         grant = _grant(scope_ref, root, now)
@@ -517,6 +517,52 @@ def _verify_prior_unconsumed_retired(runtime: Any, root: Path, intent: dict, pol
         raise ValueError('prior_policy_currentness_unverified')
 
 
+def _find_orphaned_owner_intent(state: Path, destination: Path, digest: str) -> dict | None:
+    """Recover an exact machine-owned intent when publication stopped before published.json."""
+    if not digest or not state.is_dir():
+        return None
+    raw, read_error = policy_api._secure_read_v2_policy(destination)
+    if read_error or not raw:
+        return None
+    for entry in sorted(state.iterdir()):
+        name = entry.name
+        if not name.endswith('.json') or name == 'published.json' or name.endswith('-retirement.json'):
+            continue
+        try:
+            candidate = _private_json(entry)
+        except (OSError, ValueError):
+            continue
+        intent_key = candidate.get('intent_key')
+        if (candidate.get('schema') == 'code_automation_policy_intent.v1'
+                and isinstance(intent_key, str) and name == intent_key + '.json'
+                and candidate.get('policy_digest') == digest
+                and candidate.get('policy_bytes') == raw):
+            return candidate
+    return None
+
+
+def _prevalidate_issued_policy(state: Path, intent: dict) -> None:
+    """Validate serialized policy with the strict native loader before touching destination."""
+    import tempfile
+    fd, tmp_name = tempfile.mkstemp(prefix='.policy-stage-', suffix='.json', dir=str(state))
+    tmp_path = Path(tmp_name)
+    try:
+        os.fchmod(fd, 0o600)
+        with os.fdopen(fd, 'w', encoding='utf-8') as handle:
+            handle.write(intent['policy_bytes'])
+            handle.flush()
+            os.fsync(handle.fileno())
+        loaded = policy_api.load_code_automation_policy(path=tmp_path)
+        if loaded.get('ok') is not True or loaded.get('policy_digest') != intent['policy_digest']:
+            reason = str(loaded.get('reason') or 'readback_unverified')
+            raise ValueError('issued_policy_validation_failed:' + reason)
+    finally:
+        try:
+            tmp_path.unlink(missing_ok=True)
+        except OSError:
+            pass
+
+
 def _verify_policy_replacement(runtime: Any, ledger: Any, root: Path, state: Path,
                                destination: Path, policy: dict | None, digest: str,
                                replacement_key: str = '') -> None:
@@ -527,8 +573,11 @@ def _verify_policy_replacement(runtime: Any, ledger: Any, root: Path, state: Pat
     binding_path = state / 'published.json'
     binding = _private_json(binding_path) if binding_path.exists() else {}
     if binding.get('policy_digest') != digest:
-        raise ValueError('manual_policy_present')
-    old = _private_json(state / (binding['intent_key'] + '.json'))
+        old = _find_orphaned_owner_intent(state, destination, digest)
+        if old is None:
+            raise ValueError('manual_policy_present')
+    else:
+        old = _private_json(state / (binding['intent_key'] + '.json'))
     if old.get('policy_digest') != digest:
         raise ValueError('prior_owned_policy_unverified')
     raw, read_error = policy_api._secure_read_v2_policy(destination)
@@ -697,6 +746,7 @@ def _issue_locked(runtime: Any, scope: ScopeRef, root: Path, selected: dict, rec
         # Replays and a first publication both recheck the shared repository
         # and the original owner's lifecycle before replacing global authority.
         _verify_policy_replacement(runtime, ledger, root, state, destination, fresh_policy, fresh_digest, key)
+        _prevalidate_issued_policy(state, intent)
         error = _install_policy_atomically(destination, policy, expected_digest=intent['expected_previous_digest'])
         if error:
             raise ValueError(error)

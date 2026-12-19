@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.128" src="https://img.shields.io/badge/version-1.15.128-blue">
+  <img alt="Package version 1.15.129" src="https://img.shields.io/badge/version-1.15.129-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,9 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.128, source package)
+## Current package status (1.15.129, source package)
 
-The [1.15.128 release notes](docs/releases/v1.15.128.md) add a single bounded retry in `evaluate_memory_recall()` exclusively for transient `retrieval_status="unavailable"` (SQLite contention during nightly maintenance) while keeping `no_evidence` and persistent unavailability fail-closed. The [1.15.127 release notes](docs/releases/v1.15.127.md) make `HermesMemoryProviderCore.queue_prefetch()` a no-op so Hermes's post-turn speculative `queue_prefetch_all` hook no longer creates phantom `ever_injected=0` / `not_used` proactive decisions or poisons `session.volunteered_refs` for the next real turn. The [1.15.126 release notes](docs/releases/v1.15.126.md) stop systemd capture-scope repair from overriding `/etc/eimemory/native-capture.env` via `Environment=` in `95-release-scope-binding.conf`. The [1.15.125 release notes](docs/releases/v1.15.125.md) fix the 1.15.124 regressions: 「目的项目」「别的项目」keep 目的/别的, 「本次石湾项目」「本来石湾项目」extract 石湾, and bare 本/该/此/某 are no longer carved out of words such as 本溪 or 此刻; the 1.15.124 frame peeling is kept. The [1.15.124 release notes](docs/releases/v1.15.124.md) peel project identity with a structural `GrammarFrame* + ContentName` rule (optional trailing linking 的), so stacked frames and bare stems such as 「我们现在的石湾项目」「现在石湾项目」「石湾的项目」「新的石湾项目」extract 石湾. The [1.15.123 release notes](docs/releases/v1.15.123.md) strip leading speaker/possessor, demonstrative, or time phrases ending in 的 by grammatical class, so 「咱们的石湾项目」is 石湾. The [1.15.122 release notes](docs/releases/v1.15.122.md) drop a leading possessive or demonstrative plus 的 from project identity, so 「我的石湾项目」is 石湾. The [1.15.121 release notes](docs/releases/v1.15.121.md) drop a leading time/deixis phrase plus 的 from project identity, so 「现在的石湾项目」is 石湾. The [1.15.120 release notes](docs/releases/v1.15.120.md) keep full-query project identity for preamble names such as 石湾 while time/deixis before 项目 (`现在`) stays a non-identity. The [1.15.119 release notes](docs/releases/v1.15.119.md) rejected those false time/deixis project identities. The [1.15.118 release notes](docs/releases/v1.15.118.md) made attributed assistant conclusions deliverable. Conversation episode lanes, RelevanceAdmission, and the 0.08 floor stay unchanged.
+The [1.15.129 release notes](docs/releases/v1.15.129.md) align all seven standing-grant code-evolution routes with the strict native policy loader (`l5.control_plane_wiring` and `release.closure_report_failure`), pre-validate policies before atomic publication, and recover orphaned machine-owned intents instead of deadlocking as `manual_policy_present`. The [1.15.128 release notes](docs/releases/v1.15.128.md) add a single bounded retry in `evaluate_memory_recall()` exclusively for transient `retrieval_status="unavailable"` (SQLite contention during nightly maintenance) while keeping `no_evidence` and persistent unavailability fail-closed. The [1.15.127 release notes](docs/releases/v1.15.127.md) make `HermesMemoryProviderCore.queue_prefetch()` a no-op so Hermes's post-turn speculative `queue_prefetch_all` hook no longer creates phantom `ever_injected=0` / `not_used` proactive decisions or poisons `session.volunteered_refs` for the next real turn. The [1.15.126 release notes](docs/releases/v1.15.126.md) stop systemd capture-scope repair from overriding `/etc/eimemory/native-capture.env` via `Environment=` in `95-release-scope-binding.conf`. The [1.15.125 release notes](docs/releases/v1.15.125.md) fix the 1.15.124 regressions: 「目的项目」「别的项目」keep 目的/别的, 「本次石湾项目」「本来石湾项目」extract 石湾, and bare 本/该/此/某 are no longer carved out of words such as 本溪 or 此刻; the 1.15.124 frame peeling is kept. The [1.15.124 release notes](docs/releases/v1.15.124.md) peel project identity with a structural `GrammarFrame* + ContentName` rule (optional trailing linking 的), so stacked frames and bare stems such as 「我们现在的石湾项目」「现在石湾项目」「石湾的项目」「新的石湾项目」extract 石湾. The [1.15.123 release notes](docs/releases/v1.15.123.md) strip leading speaker/possessor, demonstrative, or time phrases ending in 的 by grammatical class, so 「咱们的石湾项目」is 石湾. The [1.15.122 release notes](docs/releases/v1.15.122.md) drop a leading possessive or demonstrative plus 的 from project identity, so 「我的石湾项目」is 石湾. The [1.15.121 release notes](docs/releases/v1.15.121.md) drop a leading time/deixis phrase plus 的 from project identity, so 「现在的石湾项目」is 石湾. The [1.15.120 release notes](docs/releases/v1.15.120.md) keep full-query project identity for preamble names such as 石湾 while time/deixis before 项目 (`现在`) stays a non-identity. The [1.15.119 release notes](docs/releases/v1.15.119.md) rejected those false time/deixis project identities. The [1.15.118 release notes](docs/releases/v1.15.118.md) made attributed assistant conclusions deliverable. Conversation episode lanes, RelevanceAdmission, and the 0.08 floor stay unchanged.
 
 The [1.15.111 release notes](docs/releases/v1.15.111.md) teach the L5 reader to read nested controlled-drill terminal-receipt qualification facts (`observation_valid`, `deployment_receipt_digest`, bounded-verification tags) that were previously stored under `payload.payload`, and flatten new drill receipts to the same top-level shape as organic sedimentation. Without that, a real `succeeded_sedimented` current-release drill stayed `transaction_evidence_unverified` / `observation_not_valid` even with a bound terminal receipt. These changes do not invent catalog or recall passes, treat smoke as judged quality, or lower organic-incident thresholds.
 
@@ -497,176 +497,3 @@ scanned case. Insufficient signals, unavailable semantic review or disabled
 approval produce a completed non-passing conclusion with reasons. They do not
 create trusted labels. Original captures remain active, and later evidence can
 trigger a new review; repeating unchanged evidence reuses the same receipt.
-
-Semantic review and research review share Hermes runtime discovery, including
-relocated launchers and console installations. Semantic review retains its
-tool-free, read-only child process. Nightly receipts preserve review conclusion
-counts/reasons, memory dataset diagnostics and reported hypothesis counts;
-missing fields remain unknown.
-
-Research review now automatically discovers the service user's installed Hermes
-runtime and reads its current provider, model and credential configuration.
-It supports installation-bound launchers, Python console installs and legacy
-source virtual environments without a fixed host path or model. Explicit review
-commands remain available. SDK responses must identify the actual model, and
-failed or tool-calling responses remain unavailable.
-The requested model selection is `gpt-6.1-sol` with `low` reasoning; the bridge
-reads it from the active Hermes profile and delegates reasoning wire parameters
-to the installed provider adapter.
-
-Deployment tests isolate the service account's OS home and system PATH. They
-separately require rejection without a service Hermes installation and discovery
-of an installed runtime with its current configuration, even when the deployment
-controller uses a different HOME or route. Changing only the test process's HOME
-does not isolate the account lookup used by deployment preflight.
-
-Earlier repairs add durable research-review diagnostics and check managed
-review configuration before switching releases. They also include
-configured model review, strict review validation, separate catalog and retrieval evaluation, persisted
-not-run memory receipts, and exact binding diagnostics with consistent time
-cutoffs. Package and Codex/Hermes plugin versions are aligned.
-
-The operator reports accepted deployment, healthy current services and successful
-nightly execution for **1.14.63 / `4fbcbbc9`**. Smoke is 10/10; formal recall
-quality and capability evolution remain unaccepted. These results belong to
-that exact deployed commit. See [1.14.63 changes](CHANGELOG.md#11463) and
-[workflow repair details](docs/acceptance-status.md#mainline-workflow-repairs).
-
-## Current validation status
-
-The earlier detailed controlled-recall readback is **1.14.72**, full commit
-`612dc458322eb60f1631b4605b0a30eb8a517e99`: deployment acceptance passed
-(`rec_fba7350aa0b4`), and nightly `ref_d6eb0f6e9c6f` exited 0 without failed
-steps. Controlled checks passed seven of eight cases. The empty known-item case's
-target was absent from the complete source-returned window of 14 candidates and
-subsequent candidate stages. It therefore did not enter the selector in this run;
-the cause before source return remains unconfirmed. Five new captures have empty
-candidates; 365 reviews have no pending/open work and **0/3** formally accepted
-cases. Nine evolution results have zero candidates and lack an applicable
-current-revision knowledge link. Participant-level recovery, formal business
-quality and a successful evolution transaction remain unverified. Earlier
-1.14.71 and 1.14.69 outcomes retain their own run identity, including the older
-failure and historical off-topic references in
-[the receipt history](docs/acceptance-status.md).
-
-### Historical 1.14.63 deployment and smoke
-
-An earlier operator-supplied persisted-receipt readback covers **1.14.63**,
-full commit `4fbcbbc99e228c753c2e0e255b7bad264a98c01a`. Deployment completed on
-October 11, 2026 at 12:09:26; nightly ran 12:09:26–12:17:36 (reported local
-times; receipt timezone field not supplied).
-Nightly produced 5,981, promoted 10 and rolled back 54. At that readback, the RPC process,
-storage and readiness are reported healthy. References: deployment association
-`rec_c37c15ee113e`, nightly `ref_840ade0e6fbf`, quality `ref_6ae80df64e32`.
-The operator only read existing receipts, without a rerun or production change.
-The documentation publisher has not independently queried production.
-
-| Check | Reported result | Meaning |
-| --- | --- | --- |
-| Deployment and current services | `ok=true`; install, binding refresh and health exits 0; live path matches receipt | Deployment receipt acceptance passed; RPC/storage/readiness healthy |
-| Nightly execution | Exit 0, `execution_ok=true`, no failed steps | The preceding smoke violation did not recur; evidence insufficiency remains a non-actionable execution wait |
-| Known-item smoke | **10/10**, 0 failed; error rate **0.00**, hit@1/hit@5 **1.00** | Fixed known items are retrievable; natural-query quality is not certified |
-| Team recall in actual Feishu conversations | **Unverified** | Each participant needs verified session identity, natural questions, no-answer near neighbors, permission checks and source readback |
-| Automatic recall-label reviews | **321 reviewed, 0 passed, 0 pending** | Reviews concluded; no accepted cases produced |
-| Formal recall quality | **Not accepted**: `gate_ok=false`, `recall_quality_evidence_incomplete`, 0/15 cases | Policy v4 requires 15 cases / 15 labels overall; coverage is limited to observed dataset hosts |
-| Memory benchmark | **Not evaluated**: 0 retrieval cases, `memory_eval_dataset_empty` | No memory benchmark ran; current dataset source was not supplied |
-| Dynamic evolution | **9 results**, each with 0 candidate hypotheses | Producer lacks an applicable knowledge link: `no_applicable_knowledge_link_for_gap_revision` |
-
-These are historical production checks for 1.14.63. The new 1.14.64 minimum is
-3 cases / 3 labels; it does not rewrite the reported denominator or produce new
-accepted cases. Team conversation checks remain unverified.
-
-The earlier **1.14.62** durable summary confirmed the classification repair:
-`pending_capture_boundary_invalid` **10**, `pending_capture_decision_missing`
-**186**, `semantic_judgment_not_delivered` **6**. These three codes are preserved
-directly. The last count was 5 in the earlier 1.14.61 run and 6 in 1.14.62;
-current 1.14.63 reason counts were not supplied.
-Reason occurrences can overlap and do not establish the cause of the smoke miss.
-That run's failed target `digest_bc2b3a1308f3d795` returned a topic and another digest,
-matched neither, and had smoke noise 1.0. Operator comparison confirms the two
-digests have different dates (October 10 and 11), identical 256-source sets and
-identical summary prefixes. The local collision repair matches that record
-shape; the actual failed run's stage trace was not supplied, so the loss at
-deduplication is not independently confirmed for that historical execution.
-The later 1.14.63 receipt reports zero smoke failures. A per-case identity
-comparison or historical stage trace was not supplied, so it cannot establish
-which previous case was rerun or prove the historical loss stage.
-
-The earlier **1.14.57 / `eab88240`** smoke passed 10/10, with hit@1, hit@5 and
-MRR 1.00 and P95 340.8 ms. Its noise **0.80** and precision@3 **0.333** remain
-historical smoke observations. The 1.14.62 error-rate violation was a separate
-measured failure; the historical 1.14.63 smoke reports 0.00. Formal standards remain noise **≤0.40** and
-precision@3 **≥0.60**; completed failed reviews do not count as accepted labels.
-
-The intervening **1.14.58 / `534bb2f0`** nightly failed at research review
-(`ref_4cc83efb2f5d`). Separate detailed-record readback established
-`research_review_llm_unconfigured`; its durable summary omitted per-record
-errors. That historical failure does not describe the latest execution result.
-
-Mainline **1.14.59** adds bounded review failure reasons to durable nightly
-receipts, including command/bridge failures and review validation errors, and
-blocks managed deployment before switching when the durable review route is missing or invalid.
-Mainline **1.14.60** adds automatic Hermes review routing and configuration
-discovery to deployment preflight. These changes keep all formal quality gates.
-Version **1.14.61** completes non-passing automatic reviews and shares runtime
-discovery with the semantic judge. Version **1.14.62** expands safe reason
-diagnostics, confirmed in the earlier operator readback. Version **1.14.63**
-repairs digest identity collisions and preserves expected IDs/error-rate counts.
-Deployment, nightly and smoke have now passed their reported checks; formal
-business acceptance remains open.
-The 1.14.58 repairs covered model-command routing, memory/catalog separation,
-persisted not-run evidence and binding diagnostics. Those historical repairs
-did not establish new production acceptance or change thresholds. The temporary
-ranking-floor changes in 1.15.30 are documented separately in the
-[release notes](docs/releases/v1.15.30.md#recall-policy-changes-to-review-before-upgrading).
-See [acceptance status and remaining work](docs/acceptance-status.md).
-
-## Development and deployment
-
-Install `pytest` separately and run the suites affected by the change. Then:
-
-```bash
-python -m compileall -q eimemory
-git diff --check
-```
-
-Release verification and production acceptance are separate checks. See
-[Contributing](CONTRIBUTING.md). Production installation uses an exact commit:
-
-```bash
-deploy/install_immutable_release.sh <full-40-character-commit>
-```
-
-Verify the current-release symlink, RPC identity, managed services and persisted
-acceptance evidence after installation. Health or a systemd exit code alone
-cannot close the recall gate.
-
-## Documentation
-
-| Document | Contents |
-| --- | --- |
-| [Documentation index](docs/README.md) | Guides by task and historical evidence boundaries |
-| [Quick Start](docs/QUICKSTART.md) | Install, ingest, recall and local diagnostics |
-| [FAQ](FAQ.md) | Configuration, integrations and readiness questions |
-| [Acceptance status](docs/acceptance-status.md) | Latest reported receipts, unchanged standards and remaining work |
-| [Architecture](docs/architecture.md) / [Module map](docs/modules.md) | Data flow, public surfaces and ownership |
-| [Evaluation](docs/evaluation.md) | Smoke, memory benchmarks, catalogs and formal acceptance |
-| [Deployment](docs/deployment.md) / [systemd templates](deploy/systemd/README.md) | Immutable releases, services and recovery |
-| [Operations](docs/operations.md) | Channel setup, security and live verification |
-| [Comparison](docs/COMPARISON.md) | Choosing and combining memory approaches |
-| [L5 v3 architecture](docs/architecture.md#dynamic-l5-v3) | Readiness axes and maturity contracts |
-| [Changelog](CHANGELOG.md) | Released behavior and historical changes |
-
-Dated audit and plan documents preserve their original evidence. Read them as
-historical records; use current release-bound receipts for acceptance.
-
-## Maintainer contact
-
-Maintainer: [darrowz](https://github.com/darrowz)  
-Email: [shelinedouville@gmail.com](mailto:shelinedouville@gmail.com)
-
-## License
-
-[MIT](LICENSE).
-
-> AI生成
