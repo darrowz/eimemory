@@ -1,3 +1,12 @@
+## [1.15.136] - 2026-12-20
+
+### Fixed
+- **Hermes outbox host-root evidence is authoritative**:
+  - `eimemory/adapters/hermes/outbox.py` (`_host_root_owner`) now returns the host probe result directly whenever the probe exits `0`, including rejecting malformed or oversized (`> 512` bytes) answers. The read-only `/` sandbox fallback (`ST_RDONLY`, `overflowuid`, non-group/world-writable) is used only when the probe itself failed (non-zero exit, exception, or unavailable broker), so host evidence that contradicts root ownership can no longer be overridden by the fallback.
+- **Sandbox-independent outbox namespace-owner tests**:
+  - `tests/test_outbox_namespace_owner.py::test_host_probe_failure_stays_closed` pins `/` mount flags to clear `ST_RDONLY`, so it no longer depends on running inside `bwrap --ro-bind / /` (the single remaining `full_suite` failure in 1.15.135).
+  - Added coverage that a failed probe on a read-only `/` with `overflowuid` and safe mode is admitted, and that a successful probe whose evidence does not match root is rejected even on a read-only `/`.
+
 ## [1.15.135] - 2026-12-20
 
 ### Fixed

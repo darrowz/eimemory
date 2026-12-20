@@ -40,12 +40,15 @@ def _host_root_owner(directory: Path, info: Any) -> bool:
 
     Only a root-owned, identical inode/mode/ctime is admitted. No permissions,
     namespace settings, or files are changed by the fixed stdlib probe.
-    Probe failure and any identity mismatch remain fail-closed.
+    Probe failure and any identity mismatch remain fail-closed. The read-only
+    root fallback applies only when the probe itself failed, never when the
+    host answered with evidence that contradicts root ownership.
     """
     if info.st_uid != 65534 or not _private_user_mapping():
         return False
     code = ('import os,sys,json; s=os.lstat(sys.argv[1]); '
             'print(json.dumps([s.st_uid,s.st_dev,s.st_ino,s.st_mode,s.st_ctime_ns]))')
+    answered = False
     try:
         result = subprocess.run([
             '/usr/bin/systemd-run', '--user', '--wait', '--pipe', '--collect',
@@ -53,12 +56,20 @@ def _host_root_owner(directory: Path, info: Any) -> bool:
             capture_output=True, text=True, timeout=10,
             env={key: value for key, value in os.environ.items()
                  if key in {'PATH', 'HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'}})
-        if result.returncode == 0 and len(result.stdout) <= 512:
+        if result.returncode == 0:
+            # The host broker answered: its evidence is authoritative, even when
+            # malformed or oversized. Never fall through to the sandbox fallback
+            # once host evidence is available.
+            answered = True
+            if len(result.stdout) > 512:
+                return False
             values = json.loads(result.stdout)
             return (isinstance(values, list) and all(type(v) is int for v in values)
                     and values == [0, info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns])
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        pass
+        if answered:
+            return False
+    # Probe failed (non-zero exit, exception, or unavailable broker).
     # Inside an unprivileged isolated sandbox (such as bwrap --tmpfs /run),
     # systemd-run --user cannot reach the host user broker. Admit only the
     # read-only root directory '/' when UID 0 is unmapped and '/' is non-writable.
