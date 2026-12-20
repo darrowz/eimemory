@@ -819,6 +819,16 @@ def _build_parser() -> argparse.ArgumentParser:
     learn_code_evolution_policy_validate.add_argument("--path", default="")
     learn_code_evolution_policy_validate.add_argument("--incident-digest", default=None)
     learn_code_evolution_policy_validate.add_argument("--json", action="store_true", default=True)
+    learn_code_evolution_live_fire = learn_sub.add_parser("code-evolution-live-fire-drill")
+    learn_code_evolution_live_fire.add_argument("stage", choices=("propose", "apply", "resume", "observe", "rollback", "status"))
+    learn_code_evolution_live_fire.add_argument("--transaction-id", default="")
+    learn_code_evolution_live_fire.add_argument("--target", default="eimemory/governance/l5/l5_shadow.py")
+    learn_code_evolution_live_fire.add_argument("--profile", default="l5.default")
+    learn_code_evolution_live_fire.add_argument("--repo-root", default="")
+    learn_code_evolution_live_fire.add_argument("--scope-tenant", default="")
+    learn_code_evolution_live_fire.add_argument("--scope-agent", default="")
+    learn_code_evolution_live_fire.add_argument("--scope-workspace", default="")
+    learn_code_evolution_live_fire.add_argument("--scope-user", default="")
     learn_code_evolution_controlled_drill = learn_sub.add_parser("code-evolution-controlled-drill")
     learn_code_evolution_controlled_drill.add_argument("--profile", default="l5.default")
     learn_code_evolution_controlled_drill.add_argument("--repo-root", default="")
@@ -2453,6 +2463,26 @@ def _cmd_learn(parsed: object, runtime: Any, scope: dict[str, Any]) -> Any:
         return _code_policy_operator(parsed)
     if parsed.learn_command == "code-evolution-policy-validate":
         return _code_policy_operator(parsed)
+    if parsed.learn_command == "code-evolution-live-fire-drill":
+        from eimemory.governance.evolution import controlled_live_fire_drill as live_fire
+        cli_scope = _cli_scope(parsed, defaults=scope)
+        stage = str(parsed.stage)
+        txid = str(parsed.transaction_id or "")
+        if stage == "propose":
+            report = live_fire.propose_live_fire(runtime, scope=cli_scope, repo_root=str(parsed.repo_root or "") or None,
+                target=str(parsed.target), profile_key=_cli_profile_key(parsed.profile))
+        elif stage == "apply":
+            report = live_fire.apply_live_fire(runtime, transaction_id=txid, repo_root=str(parsed.repo_root or "") or None)
+        elif stage == "resume":
+            report = live_fire.resume_live_fire(runtime, scope=cli_scope)
+        elif stage == "observe":
+            report = live_fire.observe_live_fire(runtime, transaction_id=txid)
+        elif stage == "rollback":
+            report = live_fire.rollback_live_fire(runtime, transaction_id=txid)
+        else:
+            report = live_fire.status_live_fire(runtime, transaction_id=txid)
+        print(json.dumps(report, ensure_ascii=False, indent=2, default=str))
+        return 0 if report.get("ok") else 1
     if parsed.learn_command == "code-evolution-controlled-drill":
         from eimemory.governance.evolution.controlled_verification_evolution import (
             run_controlled_verification_evolution,

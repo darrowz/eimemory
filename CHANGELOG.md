@@ -1,3 +1,9 @@
+## [1.15.133] - 2026-12-20
+
+### Added
+- **User-mode managed incident authority enablement** (`deploy/enable_user_managed_authority.py`): Auditable, CAS-protected, backed-up enablement of managed incident authority for current-user enrolled Runtime Managers, closing `managed_knowledge_checkpoint` `manager_managed_authority_not_enabled`.
+- **Controlled live-fire drill** (`eimemory learn code-evolution-live-fire-drill`): Real `patch -> push -> deploy -> observation -> rollback` exercise through the production code-evolution effect owner and managed Runtime Manager deployment jobs, using a provider-proposed comment-only canary change.
+
 ## [1.15.132] - 2026-12-19
 
 ### Fixed
