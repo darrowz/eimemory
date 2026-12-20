@@ -1,3 +1,13 @@
+## [1.15.137] - 2026-12-21
+
+### Fixed
+- **Portable headless git commits in `code_evolution`** (`eimemory/governance/evolution/code_evolution_effects.py`):
+  - `_git_environment()` now provides portable deterministic `GIT_AUTHOR_NAME`, `GIT_AUTHOR_EMAIL`, `GIT_COMMITTER_NAME`, and `GIT_COMMITTER_EMAIL` defaults (`eimemory-automation` / `eimemory-automation@localhost`, overridable via `EIMEMORY_GIT_*` or `GIT_*` env vars), preventing exit-128 `Author identity unknown` failures on hosts without `~/.gitconfig`.
+  - `ProductionEffectAdapter.commit()` now passes `-c commit.gpgsign=false` so host GPG signing configuration cannot break headless autonomous commits.
+- **Fail-closed subprocess handling across `materialize`, `commit`, and `push`**:
+  - Added `subprocess.SubprocessError` to the fail-closed exception handlers around `adapter.materialize()`, `adapter.commit()`, and `adapter.push()` (both initial execute and resume paths) so git subprocess errors return structured `*_awaiting_reconciliation` / blocked results instead of escaping uncaught.
+  - Added focused unit tests in `tests/test_code_evolution_effects.py` covering headless commit without `~/.gitconfig` (including `commit.gpgsign=true` and env overrides) and fail-closed `CalledProcessError` handling.
+
 ## [1.15.136] - 2026-12-20
 
 ### Fixed

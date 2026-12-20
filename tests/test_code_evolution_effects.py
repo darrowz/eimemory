@@ -1281,3 +1281,155 @@ def test_sharded_full_suite_verification_isolates_scratch_and_aggregates(
     else:
         assert result.exit_status == 124
         assert result.output.startswith(b"=== verification shard 2/2 exit=124 ===")
+
+
+def test_production_commit_succeeds_without_global_gitconfig(tmp_path, monkeypatch):
+    import subprocess
+
+    repo = tmp_path / "repo"
+    repo.mkdir()
+    empty_home = tmp_path / "empty-home"
+    empty_home.mkdir()
+    for key in (
+        "EIMEMORY_GIT_AUTHOR_NAME",
+        "EIMEMORY_GIT_AUTHOR_EMAIL",
+        "EIMEMORY_GIT_COMMITTER_NAME",
+        "EIMEMORY_GIT_COMMITTER_EMAIL",
+        "GIT_AUTHOR_NAME",
+        "GIT_AUTHOR_EMAIL",
+        "GIT_COMMITTER_NAME",
+        "GIT_COMMITTER_EMAIL",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("HOME", str(empty_home))
+
+    seed_env = {
+        "PATH": "/usr/local/bin:/usr/bin:/bin",
+        "HOME": str(empty_home),
+        "GIT_AUTHOR_NAME": "seed",
+        "GIT_AUTHOR_EMAIL": "seed@localhost",
+        "GIT_COMMITTER_NAME": "seed",
+        "GIT_COMMITTER_EMAIL": "seed@localhost",
+    }
+    subprocess.run(["git", "init"], cwd=repo, env=seed_env, check=True, capture_output=True)
+    # Force GPG signing on in local config to verify headless commit disables it.
+    subprocess.run(["git", "config", "commit.gpgsign", "true"], cwd=repo, env=seed_env, check=True, capture_output=True)
+    target = repo / "canary.py"
+    target.write_text("x = 1\n", encoding="utf-8")
+    subprocess.run(["git", "add", "canary.py"], cwd=repo, env=seed_env, check=True, capture_output=True)
+    subprocess.run(
+        ["git", "-c", "commit.gpgsign=false", "commit", "-m", "base"],
+        cwd=repo,
+        env=seed_env,
+        check=True,
+        capture_output=True,
+    )
+    base_commit = subprocess.run(
+        ["git", "rev-parse", "HEAD"], cwd=repo, env=seed_env, check=True, capture_output=True, text=True
+    ).stdout.strip()
+
+    target.write_text("x = 2\n", encoding="utf-8")
+    adapter = ProductionEffectAdapter()
+    candidate = CandidateMaterialization(repo, "b" * 64, ("canary.py",))
+    tx_id = "tx-no-gitconfig-001"
+    candidate_commit = adapter.commit(
+        candidate,
+        transaction_id=tx_id,
+        base_commit=base_commit,
+        allowed_files=("canary.py",),
+    )
+    assert len(candidate_commit) == 40
+    meta = subprocess.run(
+        ["git", "show", "-s", "--format=%an|%ae|%cn|%ce", candidate_commit],
+        cwd=repo,
+        env=seed_env,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert meta == "eimemory-automation|eimemory-automation@localhost|eimemory-automation|eimemory-automation@localhost"
+
+    # Also verify operator-configured env override works portably.
+    monkeypatch.setenv("EIMEMORY_GIT_AUTHOR_NAME", "ops-bot")
+    monkeypatch.setenv("EIMEMORY_GIT_AUTHOR_EMAIL", "ops-bot@example.invalid")
+    target.write_text("x = 3\n", encoding="utf-8")
+    second_commit = adapter.commit(
+        candidate,
+        transaction_id="tx-no-gitconfig-002",
+        base_commit=candidate_commit,
+        allowed_files=("canary.py",),
+    )
+    meta2 = subprocess.run(
+        ["git", "show", "-s", "--format=%an|%ae|%cn|%ce", second_commit],
+        cwd=repo,
+        env=seed_env,
+        check=True,
+        capture_output=True,
+        text=True,
+    ).stdout.strip()
+    assert meta2 == "ops-bot|ops-bot@example.invalid|ops-bot|ops-bot@example.invalid"
+
+
+def test_commit_and_push_subprocess_error_fails_closed(tmp_path):
+    import subprocess
+
+    def make_consumer(mgr):
+        def consume(*, path, transaction_id, expected_digest, store):
+            material = {"transaction_id": transaction_id, "policy_digest": expected_digest}
+            authorization_digest = digest_json(material)
+            return {
+                "ok": True,
+                **mgr.store.consume_policy(
+                    transaction_id=transaction_id,
+                    policy_digest=expected_digest,
+                    authorization_receipt_digest=authorization_digest,
+                    payload={"authorization_material": material, "authorized_policy": _policy()},
+                ),
+            }
+        return consume
+
+    runtime = Runtime.create(root=tmp_path / "runtime-commit-err")
+    try:
+        manager = _ready_manager(runtime)
+
+        class FailingCommitAdapter(_RecordingAdapter):
+            def commit(self, candidate, *, transaction_id, base_commit, allowed_files):
+                raise subprocess.CalledProcessError(128, ["git", "commit"], stderr=b"Author identity unknown")
+
+        owner = CodeEvolutionEffectOwner(
+            runtime,
+            owner_id="effect-test",
+            adapter=FailingCommitAdapter(tmp_path / "candidate"),
+            policy_loader=_policy,
+            policy_consumer=make_consumer(manager),
+        )
+        result = owner.execute(TX_ID)
+        assert result["ok"] is False
+        assert result["blocked_reason"] == "code_evolution_commit_awaiting_reconciliation"
+        tx = manager.store.get_transaction(TX_ID)
+        assert tx["current_state"] == "COMMIT_INTENT"
+    finally:
+        runtime.close()
+
+    runtime2 = Runtime.create(root=tmp_path / "runtime-push-err")
+    try:
+        manager2 = _ready_manager(runtime2)
+
+        class FailingPushAdapter(_RecordingAdapter):
+            def push(self, *, transaction, policy, candidate_commit, base_commit, remote, branch):
+                raise subprocess.CalledProcessError(128, ["git", "ls-remote"], stderr=b"network error")
+
+        owner2 = CodeEvolutionEffectOwner(
+            runtime2,
+            owner_id="effect-test",
+            adapter=FailingPushAdapter(tmp_path / "candidate2"),
+            policy_loader=_policy,
+            policy_consumer=make_consumer(manager2),
+        )
+        result2 = owner2.execute(TX_ID)
+        assert result2["ok"] is False
+        assert result2["blocked_reason"] == "code_evolution_push_awaiting_reconciliation:CalledProcessError"
+        tx2 = manager2.store.get_transaction(TX_ID)
+        assert tx2["current_state"] == "PUSH_INTENT"
+    finally:
+        runtime2.close()

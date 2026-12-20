@@ -324,7 +324,7 @@ class CodeEvolutionEffectOwner:
             try:
                 updates = validated_file_updates(transaction, policy)
                 candidate = self.adapter.materialize(transaction, policy, updates)
-            except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            except (OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as exc:
                 if transaction.get("current_state") == "PATCH_VALIDATED":
                     current = self.manager.effect_disabled(transaction_id, step=f"candidate_materialization:{type(exc).__name__}")
                 else:
@@ -479,7 +479,7 @@ class CodeEvolutionEffectOwner:
                 candidate_commit = self.adapter.commit(candidate, transaction_id=transaction_id, base_commit=str(transaction.get("base_commit") or ""), allowed_files=candidate.allowed_files)
                 if _HEX40.fullmatch(candidate_commit) is None:
                     raise ValueError("candidate_commit_invalid")
-            except (OSError, RuntimeError, TypeError, ValueError):
+            except (OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError):
                 current = self.manager.store.get_transaction(transaction_id) or {}
                 return _blocked(transaction_id, "code_evolution_commit_awaiting_reconciliation", current)
             heartbeat()
@@ -503,7 +503,7 @@ class CodeEvolutionEffectOwner:
             heartbeat()
             try:
                 push = self.adapter.push(transaction=transaction, policy=policy, candidate_commit=candidate_commit, base_commit=str(transaction.get("base_commit") or ""), remote=_trusted_remote(), branch=_trusted_branch())
-            except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            except (OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as exc:
                 current = self.manager.store.get_transaction(transaction_id) or {}
                 return _blocked(transaction_id, f"code_evolution_push_awaiting_reconciliation:{type(exc).__name__}", current)
             heartbeat()
@@ -634,7 +634,7 @@ class CodeEvolutionEffectOwner:
                     remote=_trusted_remote(),
                     branch=_trusted_branch(),
                 )
-            except (OSError, RuntimeError, TypeError, ValueError) as exc:
+            except (OSError, RuntimeError, TypeError, ValueError, subprocess.SubprocessError) as exc:
                 current = self.manager.store.get_transaction(transaction_id) or {}
                 return _blocked(transaction_id, f"code_evolution_push_awaiting_reconciliation:{type(exc).__name__}", current)
             heartbeat()
@@ -1155,7 +1155,7 @@ class ProductionEffectAdapter:
                 return head
             raise ValueError("candidate_commit_identity_conflict")
         _run_git(candidate.root, "add", "--", *allowed_files)
-        _run_git(candidate.root, "commit", "-m", f"fix: autonomous bounded code evolution\n\nCode-Evolution-Transaction: {transaction_id}")
+        _run_git(candidate.root, "-c", "commit.gpgsign=false", "commit", "-m", f"fix: autonomous bounded code evolution\n\nCode-Evolution-Transaction: {transaction_id}")
         candidate_commit = _git(candidate.root, "rev-parse", "HEAD")
         if _git(candidate.root, "rev-parse", f"{candidate_commit}^") != base_commit:
             raise ValueError("candidate_commit_parent_mismatch")
@@ -2247,6 +2247,30 @@ def _git_environment() -> dict[str, str]:
     env = {"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "C.UTF-8", "LC_ALL": "C.UTF-8", "GIT_TERMINAL_PROMPT": "0"}
     if os.environ.get("HOME"):
         env["HOME"] = str(os.environ["HOME"])
+    author_name = (
+        os.environ.get("EIMEMORY_GIT_AUTHOR_NAME")
+        or os.environ.get("GIT_AUTHOR_NAME")
+        or "eimemory-automation"
+    ).strip() or "eimemory-automation"
+    author_email = (
+        os.environ.get("EIMEMORY_GIT_AUTHOR_EMAIL")
+        or os.environ.get("GIT_AUTHOR_EMAIL")
+        or "eimemory-automation@localhost"
+    ).strip() or "eimemory-automation@localhost"
+    committer_name = (
+        os.environ.get("EIMEMORY_GIT_COMMITTER_NAME")
+        or os.environ.get("GIT_COMMITTER_NAME")
+        or author_name
+    ).strip() or author_name
+    committer_email = (
+        os.environ.get("EIMEMORY_GIT_COMMITTER_EMAIL")
+        or os.environ.get("GIT_COMMITTER_EMAIL")
+        or author_email
+    ).strip() or author_email
+    env["GIT_AUTHOR_NAME"] = author_name
+    env["GIT_AUTHOR_EMAIL"] = author_email
+    env["GIT_COMMITTER_NAME"] = committer_name
+    env["GIT_COMMITTER_EMAIL"] = committer_email
     return env
 
 
