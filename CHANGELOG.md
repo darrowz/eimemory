@@ -1,3 +1,13 @@
+## [1.15.135] - 2026-12-20
+
+### Fixed
+- **Isolated `bwrap` sandbox root-ancestor verification**:
+  - Updated `eimemory/adapters/hermes/outbox.py` (`_host_root_owner`), `deploy/runtime_manager_current_user.py` (`record`), and `tests/test_current_user_enrollment.py` (`file_operator`) to strictly admit the read-only root directory `/` when running inside an unprivileged user namespace (`bwrap --tmpfs /run`) where host UID 0 maps to `overflowuid` and `/` is non-writable and `ST_RDONLY`.
+- **Full-suite sandbox contract alignment**:
+  - Synced `tests/test_governance_bytecode_boundary.py` synthetic release layout with `eimemory/config/runtime_recall.py`.
+  - Synced `tests/test_installer_postgres_dependency.py` synthetic venv stub with `packaging.requirements.Requirement` checked by `deploy/install_immutable_release.sh`.
+  - Adjusted `tests/test_projection_maintenance_deadline.py::test_uncooperative_embedding_returns_by_budget_and_never_commits_later` deadline budget (`0.18s` vs `0.6s` release) so remaining budget stays above `postgres_sync.py`'s `50ms` minimum embedding guard inside `bwrap`.
+
 ## [1.15.134] - 2026-12-20
 
 ### Fixed

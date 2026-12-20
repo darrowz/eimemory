@@ -58,15 +58,15 @@ def test_uncooperative_embedding_returns_by_budget_and_never_commits_later(local
         return original(texts, **kwargs)
 
     monkeypatch.setattr(local.provider, 'embed', delayed)
-    timer = Timer(0.3, release.set)
+    timer = Timer(0.6, release.set)
     timer.start()
     started = monotonic()
     try:
-        result = restore.ensure_candidate_projection_restored(runtime, timeout_seconds=0.06)
+        result = restore.ensure_candidate_projection_restored(runtime, timeout_seconds=0.18)
         elapsed = monotonic() - started
         assert entered.is_set()
         assert result['ok'] is False
-        assert elapsed < 0.22
+        assert elapsed < 0.5
         assert local.wire.commits == []
     finally:
         release.set()

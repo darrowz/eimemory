@@ -88,13 +88,25 @@ def gateway_destination(path):
             and re.fullmatch(r'(?:hermes-gateway(?:-[A-Za-z0-9_.-]+)?|openclaw-gateway)\.service\.d',path.parent.name) is not None)
 
 
+def _unmapped_readonly_root(parent, info):
+    if parent != Path('/') or not stat.S_ISDIR(info.st_mode) or info.st_mode & 0o022:
+        return False
+    try:
+        overflow = int(Path('/proc/sys/kernel/overflowuid').read_text().strip())
+        rows = [tuple(map(int, line.split())) for line in Path('/proc/self/uid_map').read_text().splitlines()]
+        unmapped_root = bool(rows) and not any(start <= 0 < start + count for start, _out, count in rows)
+        return info.st_uid == overflow and unmapped_root and bool(os.statvfs('/').f_flag & os.ST_RDONLY)
+    except (OSError, ValueError):
+        return False
+
+
 def record(path, *, owners, maximum=32*1024*1024):
     """Capture exact bytes and ownership without following any named component."""
     path=Path(path)
     for parent in path.parents:
         if not parent.exists():continue
         info=parent.lstat()
-        if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in owners|{0}
+        if (not stat.S_ISDIR(info.st_mode) or (info.st_uid not in owners|{0} and not _unmapped_readonly_root(parent, info))
                 or info.st_mode&0o022 and not (info.st_uid==0 and info.st_mode&stat.S_ISVTX)
                     and not (gateway_destination(path) and parent==path.parent and info.st_uid in owners)):
             raise ValueError('current_enrollment_parent_untrusted')

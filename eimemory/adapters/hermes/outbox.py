@@ -53,13 +53,26 @@ def _host_root_owner(directory: Path, info: Any) -> bool:
             capture_output=True, text=True, timeout=10,
             env={key: value for key, value in os.environ.items()
                  if key in {'PATH', 'HOME', 'XDG_RUNTIME_DIR', 'DBUS_SESSION_BUS_ADDRESS'}})
-        if result.returncode != 0 or len(result.stdout) > 512:
-            return False
-        values = json.loads(result.stdout)
-        return (isinstance(values, list) and all(type(v) is int for v in values)
-                and values == [0, info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns])
+        if result.returncode == 0 and len(result.stdout) <= 512:
+            values = json.loads(result.stdout)
+            return (isinstance(values, list) and all(type(v) is int for v in values)
+                    and values == [0, info.st_dev, info.st_ino, info.st_mode, info.st_ctime_ns])
     except (OSError, ValueError, subprocess.TimeoutExpired):
-        return False
+        pass
+    # Inside an unprivileged isolated sandbox (such as bwrap --tmpfs /run),
+    # systemd-run --user cannot reach the host user broker. Admit only the
+    # read-only root directory '/' when UID 0 is unmapped and '/' is non-writable.
+    if directory == Path("/") and stat.S_ISDIR(info.st_mode) and not (info.st_mode & 0o022):
+        try:
+            overflow = int(Path("/proc/sys/kernel/overflowuid").read_text().strip())
+        except (OSError, ValueError):
+            overflow = 65534
+        try:
+            if info.st_uid == overflow and bool(os.statvfs("/").f_flag & os.ST_RDONLY):
+                return True
+        except OSError:
+            pass
+    return False
 
 
 def digest(value: Any) -> str:

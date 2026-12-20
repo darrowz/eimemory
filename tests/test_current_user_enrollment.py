@@ -36,9 +36,19 @@ def file_operator(monkeypatch):
     def directory(path,uid,mode=0o750):
         import stat
         path=Path(path);path.mkdir(parents=True,exist_ok=True,mode=mode)
+        def _sandbox_ro_root(candidate, st):
+            if candidate != Path('/') or not stat.S_ISDIR(st.st_mode) or st.st_mode & 0o022:
+                return False
+            try:
+                overflow = int(Path('/proc/sys/kernel/overflowuid').read_text().strip())
+                rows = [tuple(map(int, line.split())) for line in Path('/proc/self/uid_map').read_text().splitlines()]
+                unmapped_root = bool(rows) and not any(s <= 0 < s + c for s, _o, c in rows)
+                return st.st_uid == overflow and unmapped_root and bool(os.statvfs('/').f_flag & os.ST_RDONLY)
+            except (OSError, ValueError):
+                return False
         for parent in (path,*path.parents):
             info=parent.lstat();sticky=parent!=path and info.st_uid==0 and info.st_mode&stat.S_ISVTX
-            if (not stat.S_ISDIR(info.st_mode) or info.st_uid not in {0,uid}
+            if (not stat.S_ISDIR(info.st_mode) or (info.st_uid not in {0,uid} and not _sandbox_ro_root(parent, info))
                     or info.st_mode&0o022 and not sticky):raise ValueError('fixture_directory_untrusted')
         if path.stat().st_uid!=uid:raise ValueError('fixture_directory_owner_invalid')
         path.chmod(mode)

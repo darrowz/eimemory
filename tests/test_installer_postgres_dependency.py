@@ -27,6 +27,10 @@ def interpreter(root: Path, *, postgres: bool, prior: bool = False) -> Path:
         (package / "rows.py").write_text("dict_row = object()\n")
     if not prior:
         (site / 'yaml.py').write_text('def safe_load(value): return {}\n')
+        packaging = site / 'packaging'
+        packaging.mkdir()
+        (packaging / '__init__.py').write_text('')
+        (packaging / 'requirements.py').write_text('class Requirement:\n    def __init__(self, value): self.value = value\n')
         pip = site / "pip"
         pip.mkdir()
         (pip / "__init__.py").write_text("")

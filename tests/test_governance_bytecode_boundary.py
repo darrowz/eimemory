@@ -19,6 +19,11 @@ def test_governance_exec_suppresses_child_and_grandchild_bytecode(tmp_path):
     (core / '__init__.py').touch()
     shutil.copyfile(Path(__file__).parents[1] / 'eimemory' / 'core' / 'python_invocation.py',
                     core / 'python_invocation.py')
+    config = release / 'eimemory' / 'config'
+    config.mkdir(parents=True)
+    (config / '__init__.py').touch()
+    shutil.copyfile(Path(__file__).parents[1] / 'eimemory' / 'config' / 'runtime_recall.py',
+                    config / 'runtime_recall.py')
     env = dict(os.environ, PYTHONPATH=str(release))
     env.pop('PYTHONDONTWRITEBYTECODE', None)
     env.pop('PYTHONHOME', None)
