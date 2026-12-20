@@ -1172,3 +1172,112 @@ def test_controlled_drill_observation_semantics_keep_detector() -> None:
     assert accepted is True
     assert measure["checks"]["gaps_incident_specific"] is True
     assert "incident_not_system_originated" not in report["gaps"]
+
+
+def test_discover_verification_shards_balances_test_files_and_skips_helpers(tmp_path) -> None:
+    tests_dir = tmp_path / "tests"
+    tests_dir.mkdir()
+    (tests_dir / "conftest.py").write_text("# helper\n", encoding="utf-8")
+    (tests_dir / "helper_shell.py").write_text("# helper\n", encoding="utf-8")
+    for idx, size in enumerate((5000, 3000, 2000, 1000, 500, 200)):
+        (tests_dir / f"test_case_{idx}.py").write_text("#" * size, encoding="utf-8")
+    sub = tests_dir / "nested"
+    sub.mkdir()
+    (sub / "extra_test.py").write_text("#" * 1500, encoding="utf-8")
+
+    shards = effects_module._discover_verification_shards(
+        tmp_path,
+        ["/usr/bin/python3", "-B", "-m", "pytest", "-q", "--strict-markers", "tests"],
+        workers=3,
+    )
+    assert len(shards) == 3
+    prefix = ["/usr/bin/python3", "-B", "-m", "pytest", "-q", "--strict-markers"]
+    collected = []
+    for shard in shards:
+        assert shard[: len(prefix)] == prefix
+        collected.extend(shard[len(prefix) :])
+    assert sorted(collected) == sorted(
+        [f"tests/test_case_{idx}.py" for idx in range(6)] + ["tests/nested/extra_test.py"]
+    )
+    assert effects_module._discover_verification_shards(
+        tmp_path,
+        ["/usr/bin/python3", "-B", "-m", "pytest", "-q", "--strict-markers", "tests"],
+        workers=1,
+    ) == []
+
+
+@pytest.mark.parametrize("fail_shard", [None, 1, 124])
+def test_sharded_full_suite_verification_isolates_scratch_and_aggregates(
+    tmp_path, monkeypatch, fail_shard
+) -> None:
+    import tempfile
+
+    candidate_root = tmp_path / "candidate"
+    tests_dir = candidate_root / "tests"
+    tests_dir.mkdir(parents=True)
+    for idx in range(4):
+        (tests_dir / f"test_part_{idx}.py").write_text(f"def test_{idx}(): assert True\n", encoding="utf-8")
+
+    real_temporary_directory = tempfile.TemporaryDirectory
+    scratch_roots: list[Path] = []
+
+    def allocate(*, prefix, dir):
+        assert dir == "/var/tmp"
+        owner = real_temporary_directory(prefix=prefix, dir=tmp_path)
+        scratch_roots.append(Path(owner.name))
+        return owner
+
+    monkeypatch.setattr(effects_module.tempfile, "TemporaryDirectory", allocate)
+    original_is_file = Path.is_file
+    monkeypatch.setattr(
+        Path,
+        "is_file",
+        lambda path: True if str(path) in {"/usr/bin/bwrap", "\\usr\\bin\\bwrap"} else original_is_file(path),
+    )
+    monkeypatch.setattr(effects_module, "_verification_runtime_mounts", lambda _argv: [])
+    monkeypatch.setenv("EIMEMORY_VERIFICATION_WORKERS", "2")
+
+    seen_binds: list[str] = []
+
+    def fake_run(argv, **kwargs):
+        bind_idx = argv.index("--bind")
+        shard_scratch = Path(argv[bind_idx + 1])
+        seen_binds.append(str(shard_scratch))
+        assert shard_scratch.is_dir()
+        assert all((shard_scratch / name).is_dir() for name in ("home", "temp", "cache", "pycache"))
+        assert argv[bind_idx + 2] == "/tmp"
+        assert "--unshare-net" in argv
+        assert "--unshare-pid" in argv
+        shard_num = int(shard_scratch.name.split("-")[-1])
+        if fail_shard == 1 and shard_num == 1:
+            return 1, b"FAILED tests/test_part_1.py::test_1\n1 failed, 1 passed in 0.12s\n"
+        if fail_shard == 124 and shard_num == 1:
+            return 124, b"timed out\n"
+        return 0, b"2 passed, 1 skipped in 0.10s\n"
+
+    monkeypatch.setattr(effects_module, "_run_bounded_process", fake_run)
+    adapter = ProductionEffectAdapter()
+    candidate = CandidateMaterialization(candidate_root, "a" * 64, ())
+    result = adapter.verify(
+        candidate,
+        phase="full_suite",
+        argv=["/usr/bin/python3", "-B", "-m", "pytest", "-q", "--strict-markers", "tests"],
+        heartbeat=lambda: None,
+    )
+
+    assert len(seen_binds) == 2
+    assert len(set(seen_binds)) == 2
+    assert scratch_roots and all(not path.exists() for path in scratch_roots)
+    if fail_shard is None:
+        assert result.exit_status == 0
+        assert result.passed_count == 4
+        assert result.failed_count == 0
+        assert result.skipped_count == 2
+    elif fail_shard == 1:
+        assert result.exit_status == 1
+        assert result.passed_count == 3
+        assert result.failed_count == 1
+        assert result.output.startswith(b"=== verification shard 2/2 exit=1 ===")
+    else:
+        assert result.exit_status == 124
+        assert result.output.startswith(b"=== verification shard 2/2 exit=124 ===")

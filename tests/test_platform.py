@@ -671,13 +671,19 @@ def test_export_and_import_helpers_roundtrip(tmp_path) -> None:
 @pytest.mark.slow
 def test_export_records_includes_more_than_ten_thousand_rows(tmp_path) -> None:
     source = Runtime.create(root=tmp_path / "source")
-    for idx in range(10005):
-        source.memory.ingest(
-            text=f"Exportable memory {idx}",
-            memory_type="fact",
-            title=f"Memory {idx}",
-            scope={"agent_id": "main", "workspace_id": "repo-x"},
-        )
+    scope = ScopeRef(agent_id="main", workspace_id="repo-x")
+    with source.store.locked() as sql:
+        for idx in range(10005):
+            record = RecordEnvelope.create(
+                kind="memory",
+                title=f"Memory {idx}",
+                summary=f"Exportable memory {idx}",
+                content={"text": f"Exportable memory {idx}", "memory_type": "fact"},
+                scope=scope,
+                source="test.export",
+            )
+            sql.upsert(record, commit=False)
+        sql.commit()
 
     export_path = tmp_path / "large-export.jsonl"
     count = export_records(source, export_path)
@@ -685,6 +691,9 @@ def test_export_records_includes_more_than_ten_thousand_rows(tmp_path) -> None:
     lines = export_path.read_text(encoding="utf-8").splitlines()
     assert count == 10005
     assert len(lines) == 10005
+    titles = {json.loads(line)["title"] for line in lines}
+    assert len(titles) == 10005
+    assert "Memory 0" in titles and "Memory 10004" in titles
 
 
 def test_export_records_writes_all_runtime_records_without_large_fixture(tmp_path) -> None:

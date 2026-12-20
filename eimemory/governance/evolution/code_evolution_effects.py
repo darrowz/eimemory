@@ -17,9 +17,12 @@ import os
 from pathlib import Path, PurePosixPath
 import re
 import stat
+from concurrent.futures import ThreadPoolExecutor
 import subprocess
 import sys
 import tempfile
+import threading
+import time
 from typing import Any, Protocol
 
 from eimemory.governance.evolution.code_automation_policy import (
@@ -1023,53 +1026,125 @@ class ProductionEffectAdapter:
         # The owner, never the candidate or inherited environment, allocates
         # disk-backed scratch. Only this private tree is writable as /tmp.
         # Logs remain in the returned result and are persisted by the owner.
+        shards = (
+            _discover_verification_shards(candidate.root, argv, workers=_verification_workers())
+            if str(phase or "").strip().lower() == "full_suite"
+            else []
+        )
         with tempfile.TemporaryDirectory(prefix="eimemory-verification-", dir="/var/tmp") as directory:
             scratch = Path(directory)
+            if shards:
+                return self._verify_sharded_in_scratch(
+                    candidate,
+                    argv=argv,
+                    shards=shards,
+                    heartbeat=heartbeat,
+                    sandbox=sandbox,
+                    scratch=scratch,
+                )
             for name in ("home", "temp", "cache", "pycache"):
                 (scratch / name).mkdir(mode=0o700)
             return self._verify_in_scratch(candidate, argv=argv, heartbeat=heartbeat, sandbox=sandbox, scratch=scratch)
 
     def _verify_in_scratch(self, candidate, *, argv, heartbeat, sandbox, scratch) -> VerificationResult:
         runtime_mounts = _verification_runtime_mounts(argv)
-        sandbox_argv = [
-            str(sandbox),
-            "--die-with-parent",
-            "--unshare-net",
-            "--unshare-pid",
-            "--new-session",
-            "--ro-bind",
-            "/",
-            "/",
-            "--proc",
-            "/proc",
-            "--dev",
-            "/dev",
-            "--bind",
-            str(scratch),
-            "/tmp",
-            "--tmpfs",
-            str(Path.home()),
-            "--tmpfs",
-            "/etc/eimemory",
-            "--tmpfs",
-            "/var/lib/eimemory",
-            # Unix sockets remain usable through read-only mounts. Hide host brokers.
-            "--tmpfs",
-            "/run",
-            *[item for source, target in runtime_mounts
-              for item in ("--ro-bind", str(source), str(target))],
-            "--chdir",
-            str(candidate.root),
-            "--",
-            *[str(item) for item in argv],
-        ]
+        sandbox_argv = _build_sandbox_argv(
+            sandbox=sandbox,
+            scratch=scratch,
+            candidate_root=candidate.root,
+            runtime_mounts=runtime_mounts,
+            argv=argv,
+        )
         exit_status, output = _run_bounded_process(
             sandbox_argv,
             cwd=candidate.root,
             env=_verification_environment(),
             heartbeat=heartbeat,
         )
+        counts = _parse_pytest_counts(output)
+        if counts is not None:
+            return VerificationResult(exit_status, counts[0], counts[1], counts[2], output)
         return VerificationResult(exit_status, int(exit_status == 0), int(exit_status != 0), 0, output)
+
+    def _verify_sharded_in_scratch(
+        self,
+        candidate,
+        *,
+        argv,
+        shards: Sequence[Sequence[str]],
+        heartbeat,
+        sandbox: Path,
+        scratch: Path,
+    ) -> VerificationResult:
+        runtime_mounts = _verification_runtime_mounts(argv)
+        env = _verification_environment()
+        shard_count = len(shards)
+        per_shard_limit = max(64 * 1024, (1024 * 1024) // max(1, shard_count))
+        heartbeat_lock = threading.Lock()
+        last_heartbeat = [0.0]
+
+        def guarded_heartbeat() -> None:
+            now = time.monotonic()
+            with heartbeat_lock:
+                if now - last_heartbeat[0] < 15.0:
+                    return
+                last_heartbeat[0] = now
+                heartbeat()
+
+        def run_shard(index: int, shard_argv: Sequence[str]) -> tuple[int, int, bytes]:
+            shard_scratch = scratch / f"shard-{index}"
+            shard_scratch.mkdir(mode=0o700)
+            for name in ("home", "temp", "cache", "pycache"):
+                (shard_scratch / name).mkdir(mode=0o700)
+            sandbox_argv = _build_sandbox_argv(
+                sandbox=sandbox,
+                scratch=shard_scratch,
+                candidate_root=candidate.root,
+                runtime_mounts=runtime_mounts,
+                argv=shard_argv,
+            )
+            rc, out = _run_bounded_process(
+                sandbox_argv,
+                cwd=candidate.root,
+                env=env,
+                heartbeat=guarded_heartbeat,
+                output_limit=per_shard_limit,
+            )
+            return index, rc, out
+
+        results: list[tuple[int, int, bytes]] = []
+        with ThreadPoolExecutor(max_workers=shard_count, thread_name_prefix="eim-verify") as pool:
+            futures = [pool.submit(run_shard, idx, shard_argv) for idx, shard_argv in enumerate(shards)]
+            for future in futures:
+                results.append(future.result())
+        results.sort(key=lambda item: item[0])
+
+        exit_status = 0
+        for _idx, rc, _out in results:
+            if rc == 124:
+                exit_status = 124
+                break
+            if rc != 0 and exit_status == 0:
+                exit_status = rc
+
+        parsed = [_parse_pytest_counts(out) for _idx, _rc, out in results]
+        if all(item is not None for item in parsed):
+            passed = sum(item[0] for item in parsed if item is not None)
+            failed = sum(item[1] for item in parsed if item is not None)
+            skipped = sum(item[2] for item in parsed if item is not None)
+        else:
+            passed = sum(1 for _idx, rc, _out in results if rc == 0)
+            failed = sum(1 for _idx, rc, _out in results if rc != 0)
+            skipped = 0
+
+        # Prioritize failing shards first so failure diagnostics are never truncated.
+        ordered = [item for item in results if item[1] != 0] + [item for item in results if item[1] == 0]
+        chunks: list[bytes] = []
+        for idx, rc, out in ordered:
+            header = f"=== verification shard {idx + 1}/{shard_count} exit={rc} ===\n".encode("utf-8")
+            chunks.append(header + out + (b"" if out.endswith(b"\n") else b"\n"))
+        combined = b"".join(chunks)[: 1024 * 1024]
+        return VerificationResult(exit_status, passed, failed, skipped, combined)
 
     def commit(self, candidate, *, transaction_id, base_commit, allowed_files) -> str:
         head = _git(candidate.root, "rev-parse", "HEAD")
@@ -2024,6 +2099,133 @@ def _verification_runtime_mounts(argv: Sequence[str]) -> list[tuple[Path, Path]]
                 raise ValueError("verification_python_prefix_not_isolated")
             mounts.append((prefix, alias))
     return mounts
+
+
+_PYTEST_SUMMARY_RE = re.compile(
+    r"\b(?P<count>\d+)\s+(?P<kind>passed|failed|errors?|skipped)\b"
+)
+
+
+def _verification_workers() -> int:
+    raw = str(os.environ.get("EIMEMORY_VERIFICATION_WORKERS") or "").strip()
+    if raw:
+        try:
+            parsed = int(raw)
+        except ValueError:
+            parsed = 0
+        if parsed > 0:
+            return max(1, min(parsed, 16))
+    return max(1, min(os.cpu_count() or 1, 8))
+
+
+def _discover_verification_shards(
+    candidate_root: Path,
+    argv: Sequence[str],
+    *,
+    workers: int,
+) -> list[list[str]]:
+    if workers <= 1 or len(argv) < 5:
+        return []
+    tokens = [str(item) for item in argv]
+    if "-m" not in tokens or "pytest" not in tokens:
+        return []
+    target = tokens[-1]
+    if not target or target.startswith("-"):
+        return []
+    root_resolved = candidate_root.resolve()
+    target_path = (candidate_root / target).resolve(strict=False)
+    if not target_path.is_dir() or not target_path.is_relative_to(root_resolved):
+        return []
+    discovered: list[tuple[int, str]] = []
+    for path in target_path.rglob("*.py"):
+        if "__pycache__" in path.parts:
+            continue
+        if not (path.name.startswith("test_") or path.name.endswith("_test.py")):
+            continue
+        resolved = path.resolve(strict=False)
+        if not resolved.is_file() or not resolved.is_relative_to(target_path):
+            continue
+        rel = resolved.relative_to(root_resolved).as_posix()
+        try:
+            size = resolved.stat().st_size
+        except OSError:
+            size = 0
+        discovered.append((size, rel))
+    if len(discovered) < 2:
+        return []
+    discovered.sort(key=lambda item: (-item[0], item[1]))
+    shard_count = min(workers, len(discovered))
+    weights = [0] * shard_count
+    buckets: list[list[str]] = [[] for _ in range(shard_count)]
+    for size, rel in discovered:
+        slot = min(range(shard_count), key=lambda idx: (weights[idx], idx))
+        buckets[slot].append(rel)
+        weights[slot] += max(1, size)
+    prefix = tokens[:-1]
+    return [prefix + sorted(bucket) for bucket in buckets if bucket]
+
+
+def _parse_pytest_counts(output: bytes) -> tuple[int, int, int] | None:
+    tail = output[-4096:].decode("utf-8", errors="replace")
+    lines = [line.strip() for line in tail.splitlines() if line.strip()]
+    for line in reversed(lines[-5:]):
+        matches = list(_PYTEST_SUMMARY_RE.finditer(line))
+        if not matches:
+            continue
+        passed = failed = skipped = 0
+        for match in matches:
+            count = int(match.group("count"))
+            kind = match.group("kind")
+            if kind == "passed":
+                passed += count
+            elif kind in {"failed", "error", "errors"}:
+                failed += count
+            elif kind == "skipped":
+                skipped += count
+        return passed, failed, skipped
+    return None
+
+
+def _build_sandbox_argv(
+    *,
+    sandbox: Path,
+    scratch: Path,
+    candidate_root: Path,
+    runtime_mounts: Sequence[tuple[Path, Path]],
+    argv: Sequence[str],
+) -> list[str]:
+    return [
+        str(sandbox),
+        "--die-with-parent",
+        "--unshare-net",
+        "--unshare-pid",
+        "--new-session",
+        "--ro-bind",
+        "/",
+        "/",
+        "--proc",
+        "/proc",
+        "--dev",
+        "/dev",
+        "--bind",
+        str(scratch),
+        "/tmp",
+        "--tmpfs",
+        str(Path.home()),
+        "--tmpfs",
+        "/etc/eimemory",
+        "--tmpfs",
+        "/var/lib/eimemory",
+        # Unix sockets remain usable through read-only mounts. Hide host brokers.
+        "--tmpfs",
+        "/run",
+        *[item for source, target in runtime_mounts
+          for item in ("--ro-bind", str(source), str(target))],
+        "--chdir",
+        str(candidate_root),
+        "--",
+        *[str(item) for item in argv],
+    ]
 
 
 def _verification_environment() -> dict[str, str]:

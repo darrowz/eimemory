@@ -22,3 +22,8 @@ eimemory/storage/runtime_store.py:remove_sqlite_files
 # Fixed readonly child entry: code_deployment_job._run_legacy_validation compiles
 # a separately attested target-release program. AST callers cannot see imports
 # inside that program string; integration tests execute the real child dispatch.
+
+# Call-time path compatibility aliases (1.15.113)
+eimemory/adapters/hermes/code_implementation.py:DEFAULT_SOCKET_PATH
+eimemory/capabilities/code_implementation_bootstrap.py:CODE_IMPLEMENTATION_SOCKET
+eimemory/ops/code_implementation_owner.py:DEFAULT_EIMEMORY_ROOT

@@ -82,7 +82,6 @@ from eimemory.models.identity_aliases import (
     normalize_record_aliases,
 )
 from eimemory.models.records import RecordEnvelope, ScopeRef, TimeRef
-from eimemory.recall.lexical import question_focus_terms
 from eimemory.models.source_partitions import DEFAULT_SOURCE_ID, normalize_source_id, normalize_source_ids
 from eimemory.contracts.receipts import MAX_ELIGIBLE_RECEIPTS_PER_RUN
 _POLICY_ROLLOUT_CACHE: dict | None = None
@@ -5506,6 +5505,7 @@ class SqliteRecordStore:
         # The term cap samples a long question's bigrams and can drop the
         # asked-about topic itself (副业 in 能有啥副业可以做). Search the
         # question's focus phrase too; scoring and grounding stay unchanged here.
+        from eimemory.recall.lexical import question_focus_terms
         focus_terms = question_focus_terms(query)
         if not terms:
             return

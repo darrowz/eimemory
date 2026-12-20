@@ -9,6 +9,8 @@ are not a rollback compatibility boundary for active evidence or its exports.
 """
 from __future__ import annotations
 
+from collections.abc import Mapping
+
 from dataclasses import asdict, dataclass, field, replace
 from datetime import datetime, timezone
 from hashlib import sha256
@@ -571,7 +573,7 @@ def _existing_grounding(sqlite, api, item, *, deadline=None):
     if KEY in meta:
         # A null/malformed/persisted unresolved marker is never legacy absence.
         grounding = meta[KEY] if meta[KEY] is not None else {"state": "unresolved"}
-        if grounding.get("state") != "unresolved":
+        if not isinstance(grounding, Mapping) or grounding.get("state") != "unresolved":
             return grounding
         # Persisted unresolved can be a false positive for attributed assistant
         # conclusions that contain 是/为 but are not user-groundable slot facts.

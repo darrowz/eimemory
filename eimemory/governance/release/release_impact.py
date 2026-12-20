@@ -704,6 +704,7 @@ for _domain in ("memory.governance", "code.evolution", "deployment.runtime"):
         "deploy/reconcile_managed_authority_to_current.py",
         "deploy/prepare_user_release.py",
         "deploy/retire_manual_code_policy.py",
+        "deploy/enable_user_managed_authority.py",
         "eimemory/ops/prepare_managed_incident_authority.py")
 for _domain in ("memory.recall", "memory.governance", "deployment.runtime"):
     DOMAIN_PATHS[_domain] = (*DOMAIN_PATHS[_domain], "eimemory/ops/candidate_readiness_barrier.py",

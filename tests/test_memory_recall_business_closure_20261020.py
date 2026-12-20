@@ -50,33 +50,33 @@ def test_l0_correction_reaches_normal_l1_recall_without_manufacturing_l5(tmp_pat
             raw = "User: " + text + "\nAssistant: 收到。"
             parent = RecordEnvelope.create(kind="memory", title="Synthetic source conversation",
                 summary=raw, content={"text": raw, "memory_type": "conversation"},
-                scope=SCOPE, source="hermes.turn", source_id="hermes",
+                scope=SCOPE, source="synthetic.turn", source_id="synthetic",
                 meta={"memory_layer": "l0", "memory_type": "conversation", "capture_origin": "turn_sync"})
             parent.time.occurred_at = f"2026-10-0{index}T00:00:00Z"
             runtime.store.append(parent)
             written = extract_l1_from_l0_record(runtime.memory, parent, use_llm=True,
                 llm=FixedExtractionAndJudge(text), fallback_heuristic=False)
             assert len(written) == 1
-            child = runtime.store.get_by_exact_ref(written[0]["record_id"], scope=SCOPE, source_id="hermes")
+            child = runtime.store.get_by_exact_ref(written[0]["record_id"], scope=SCOPE, source_id="synthetic")
             assert child.status == "active" and child.content["memory_type"] == "fact"
             assert any(link.relation == "derived_from" and link.target_id == parent.record_id for link in child.links)
-            completed = runtime.store.get_by_exact_ref(parent.record_id, scope=SCOPE, source_id="hermes")
+            completed = runtime.store.get_by_exact_ref(parent.record_id, scope=SCOPE, source_id="synthetic")
             assert business_metadata(completed.meta)["l1_extraction_status"] == "stored"
             children.append(child.record_id)
 
-        old = runtime.store.get_by_exact_ref(children[0], scope=SCOPE, source_id="hermes")
+        old = runtime.store.get_by_exact_ref(children[0], scope=SCOPE, source_id="synthetic")
         assert old.status == "superseded"
         assert business_metadata(old.meta)["superseded_by"] == children[1]
         for query in ("鸿欣账号归属", "鸿欣账号属于谁"):
             bundle = runtime.memory.recall(query=query, scope=asdict(SCOPE), limit=5,
-                task_context={"source_ids": ["hermes"], "exact_scope_only": True})
+                task_context={"source_ids": ["synthetic"], "exact_scope_only": True})
             assert [item.record_id for item in bundle.items] == [children[1]]
             assert bundle.items[0].summary == corrected_text
             assert bundle.explanation["relevance_selector"]["status"] == "evidence_found"
 
         other_scope = {**asdict(SCOPE), "user_id": "another-user"}
         assert runtime.memory.recall(query="鸿欣账号归属", scope=other_scope, limit=5,
-            task_context={"source_ids": ["hermes"], "exact_scope_only": True}).items == []
+            task_context={"source_ids": ["synthetic"], "exact_scope_only": True}).items == []
 
         # Synthetic L0/L1 success is not a real business terminal receipt.
         replay = build_verified_real_replay_summary(runtime, scope=SCOPE)

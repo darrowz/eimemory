@@ -14,6 +14,7 @@ from eimemory.evaluation.production_query_dataset import (
     collect_pending_production_queries,
 )
 from eimemory.evaluation.real_query_schema import PRODUCTION_RECALL_AUTO_REVIEW_FLAG
+from eimemory.evaluation.query_input_vault import capture_query_input
 from eimemory.retrieval.query_identity import effective_query_digest, query_text_digest
 from eimemory.scheduler import jobs
 from eimemory.storage.sqlite_store import MAX_PINNED_PROACTIVE_DECISIONS, PENDING_DECISION_PIN_MAX_AGE_DAYS
@@ -61,6 +62,13 @@ def _flood(runtime, count: int, *, cap: int, prefix: str = "flood") -> list[str]
             "release_bound": True, "control_cohort": False, "pair_id": f"fp-{index}",
             "created_at": f"2099-01-01T00:00:{index:02d}+00:00",
         }, [], [], max_global_decisions=cap)
+        capture_query_input(
+            runtime,
+            decision_id=decision_id,
+            query=query,
+            effective_query=query,
+            explanation={"retrieval_status": "no_evidence"},
+        )
         ids.append(decision_id)
     return ids
 

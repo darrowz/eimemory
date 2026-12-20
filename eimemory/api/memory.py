@@ -818,7 +818,7 @@ class MemoryAPI:
             context["exact_scope_only"] = True
         if known_at is not None or context.get("known_at") is not None:
             raise ValueError("known_at_unsupported")
-        if self._ordinary_chat_temporal and re.search(
+        if getattr(self, "_ordinary_chat_temporal", False) and re.search(
             r"当时.*(?:知道|已知)|(?:截至|截止).*(?:已知|知道)|\b(?:what did you know|known as of|knew on)\b",
             str(query or ""), re.I,
         ):
@@ -860,7 +860,7 @@ class MemoryAPI:
         ))
         try:
             bundle = self.recall_engine.recall(request)
-            if self._ordinary_chat_temporal:
+            if getattr(self, "_ordinary_chat_temporal", False):
                 from eimemory.knowledge.chat_temporal import resolve_candidates
                 selected = resolve_candidates(self, request, bundle.items, expand=False)
                 if selected != bundle.items:
@@ -895,7 +895,7 @@ class MemoryAPI:
         from eimemory.knowledge.chat_temporal import (
             TemporalResolution, exclude_managed_candidates, resolve_candidates,
         )
-        if not self._ordinary_chat_temporal:
+        if not getattr(self, "_ordinary_chat_temporal", False):
             return TemporalResolution(tuple(exclude_managed_candidates(self, request, items)), ())
         return resolve_candidates(self, request, items, expand=True, include_admission=True)
 
