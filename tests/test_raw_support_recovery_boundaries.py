@@ -1,9 +1,11 @@
 """Independent recovery races with real locks, storage and monotonic deadlines."""
+import sys
 import threading
 import json
+import time as time_module
 from copy import deepcopy
 from datetime import timedelta
-from time import perf_counter, sleep
+from time import monotonic, perf_counter, sleep
 
 import pytest
 
@@ -28,6 +30,74 @@ from test_runtime_raw_citation_delivery import (
 
 CONTEXT = {"source_ids": ["hermes"], "runtime_channel": "hermes", "exact_scope_only": True,
            "rerank_with_llm": False, "enable_llm_rerank": False}
+
+
+class ShiftedClock:
+    """Real perf_counter/monotonic plus a test-controlled forward shift.
+
+    Wall-clock deadline tests must not race request setup or search time against
+    a tight real offset under parallel CPU load. Deadlines are therefore placed
+    far ahead, and the expiry is triggered explicitly inside the hook that runs
+    at the exact phase under test by shifting every clock the recall path reads.
+    """
+
+    def __init__(self):
+        self.shift = 0.0
+        self._perf_counter = perf_counter
+        self._monotonic = monotonic
+
+    def perf_counter(self):
+        return self._perf_counter() + self.shift
+
+    def monotonic(self):
+        return self._monotonic() + self.shift
+
+    def expire(self, deadline, margin=0.05):
+        self.shift += max(0.0, deadline + margin - self.perf_counter())
+
+
+@pytest.fixture
+def shifted_clock(monkeypatch):
+    """Install a shiftable clock everywhere, including modules imported lazily
+    during the test, and restore every patched binding afterwards."""
+    clock = ShiftedClock()
+    patched = []
+
+    def patch_loaded_modules():
+        for module in list(sys.modules.values()):
+            namespace = getattr(module, "__dict__", None)
+            if not isinstance(namespace, dict):
+                continue
+            for name, real, shifted in (("perf_counter", clock._perf_counter, clock.perf_counter),
+                                        ("monotonic", clock._monotonic, clock.monotonic)):
+                if namespace.get(name) is real:
+                    patched.append((module, name, real))
+                    setattr(module, name, shifted)
+
+    patch_loaded_modules()
+    clock.patch_loaded_modules = patch_loaded_modules
+    try:
+        yield clock
+    finally:
+        for module, name, real in reversed(patched):
+            setattr(module, name, real)
+        # Modules imported lazily while the shifted clock was installed bound
+        # the shifted callables directly; restore those as well.
+        for module in list(sys.modules.values()):
+            namespace = getattr(module, "__dict__", None)
+            if not isinstance(namespace, dict):
+                continue
+            for name, real, shifted in (("perf_counter", clock._perf_counter, clock.perf_counter),
+                                        ("monotonic", clock._monotonic, clock.monotonic)):
+                current = namespace.get(name)
+                if getattr(current, "__self__", None) is clock and getattr(current, "__name__", "") == name:
+                    setattr(module, name, real)
+
+
+def install_shifted_clock(clock):
+    # Pick up modules imported lazily since installation (e.g. chat_temporal).
+    clock.patch_loaded_modules()
+    return clock
 
 
 def test_recovery_exact_hydration_wait_obeys_original_deadline(runtime, monkeypatch):
@@ -65,20 +135,24 @@ def test_recovery_exact_hydration_wait_obeys_original_deadline(runtime, monkeypa
             worker.join(timeout=2)
 
 
-def test_recovery_deadline_cannot_deliver_related_source_withdrawn_while_waiting(runtime, monkeypatch):
+def test_recovery_deadline_cannot_deliver_related_source_withdrawn_while_waiting(runtime, monkeypatch, shifted_clock):
     first, second = setup(runtime)
     client = Client(no_support)
     configured(monkeypatch, client)
+    clock = install_shifted_clock(shifted_clock)
     original_rank = support_candidates._rank
+    host_deadline = clock.perf_counter() + 30
 
     def withdraw_and_overrun(*args):
         first.status = "withdrawn"
         persist_mutation(runtime, first)
-        sleep(.3)
+        # The wait outlives the host delivery deadline, regardless of how long
+        # setup and the earlier collection phases took under CPU load.
+        clock.expire(host_deadline)
         return original_rank(*args)
 
     monkeypatch.setattr(support_candidates, "_rank", withdraw_and_overrun)
-    with verification_budget_scope(), caller_assistance.host_delivery_deadline(perf_counter() + .25):
+    with verification_budget_scope(), caller_assistance.host_delivery_deadline(host_deadline):
         lane = collect_citation(runtime.memory, query=QUERY, scope=owner(CANONICAL), context=CONTEXT, limit=5)
     assert not client.calls
     assert lane.admission == {"status": "unavailable", "reason": "collection_deadline_exhausted"}
@@ -218,28 +292,31 @@ def test_optional_extra_text_budget_cannot_invalidate_a_supported_original_packe
 
 
 @pytest.mark.parametrize("mutation", ["none", "withdrawal", "host_expired"])
-def test_unknown_timed_out_review_requires_bounded_fresh_read_before_related_fallback(runtime, monkeypatch, mutation):
+def test_unknown_timed_out_review_requires_bounded_fresh_read_before_related_fallback(runtime, monkeypatch, shifted_clock, mutation):
     text = "Sable storage manifests are maintained in the release repository."
     query = "Where are Sable storage manifests maintained?"
     record = add_raw(runtime, text, scope=owner(CANONICAL))
     events = []
     original_snapshot = raw_citation._same_request_snapshot
-    started = perf_counter()
-    collection_deadline = started + .2
-    host_deadline = started + (.2 if mutation == "host_expired" else 2)
+    clock = install_shifted_clock(shifted_clock)
+    started = clock.perf_counter()
+    # Far enough ahead that setup and collection always reach the model review;
+    # the review itself moves the clock past the collection deadline.
+    collection_deadline = started + 30
+    host_deadline = started + (30 if mutation == "host_expired" else 60)
 
     class Timeout(Client):
         timeout_seconds = .25
         def complete(self, **kwargs):
             self.calls.append(kwargs)
-            sleep(.26)
+            clock.expire(host_deadline if mutation == "host_expired" else collection_deadline)
             if mutation == "withdrawal":
                 record.status = "withdrawn"
                 persist_mutation(runtime, record)
             raise TimeoutError("synthetic_transport_timeout")
 
     def snapshot(*args, **kwargs):
-        events.append({"started": perf_counter(), "deadline": kwargs["deadline"]})
+        events.append({"started": clock.perf_counter(), "deadline": kwargs["deadline"]})
         return original_snapshot(*args, **kwargs)
 
     client = Timeout()

@@ -1,3 +1,11 @@
+## [1.15.140] - 2026-12-21
+
+### Fixed
+- **Test-only stabilization of the sharded full suite** (no production behavior change):
+  - `tests/test_raw_support_recovery_boundaries.py::test_unknown_timed_out_review_requires_bounded_fresh_read_before_related_fallback`: the `host_expired` case failed in the 1.15.139 live-fire drill because the 0.2 s real-clock collection deadline could expire during request setup under 4-shard parallel CPU load, so the model review was never reached (`client.calls == 0`).
+  - `tests/test_raw_support_recovery_boundaries.py::test_recovery_deadline_cannot_deliver_related_source_withdrawn_while_waiting`: the 0.25 s host deadline could expire before candidate recovery under the same load, surfacing `current_evidence_unavailable` instead of `collection_deadline_exhausted`.
+  - Both tests now place their deadlines far ahead on a test-controlled shifted `perf_counter`/`monotonic` clock and expire them explicitly inside the hook that runs at the phase under test (the timing-out model call, or the recovery ranking that withdraws the source). All behavioral assertions are unchanged; every patched clock binding, including lazily imported modules, is restored after each test. No production deadline, recall-quality, or readiness threshold was changed.
+
 ## [1.15.139] - 2026-12-21
 
 ### Fixed

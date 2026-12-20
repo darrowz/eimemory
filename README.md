@@ -31,7 +31,7 @@ AIGC:
 <p align="center">
   <a href="LICENSE"><img alt="License: MIT" src="https://img.shields.io/badge/license-MIT-green"></a>
   <img alt="Python 3.11 or newer" src="https://img.shields.io/badge/python-3.11%2B-blue">
-  <img alt="Package version 1.15.139" src="https://img.shields.io/badge/version-1.15.139-blue">
+  <img alt="Package version 1.15.140" src="https://img.shields.io/badge/version-1.15.140-blue">
   <img alt="Platform: Linux and macOS" src="https://img.shields.io/badge/platform-linux%20%7C%20macOS-lightgrey">
 </p>
 
@@ -285,7 +285,9 @@ scoped outcomes + reviewed knowledge + adapter advertisements
   deployment assurance separately. Historical profile readiness does not
   certify a different release or current business recall quality.
 
-## Current package status (1.15.139, source package)
+## Current package status (1.15.140, source package)
+
+The [1.15.140 release notes](docs/releases/v1.15.140.md) are a test-only stabilization release: the raw support recovery deadline tests that race tight real-clock offsets against request setup now drive deadline expiry through a test-controlled shifted clock at the exact phase under test, so the 4-shard parallel `full_suite` no longer flakes under CPU load. Production behavior and recall-quality thresholds are unchanged.
 
 The [1.15.139 release notes](docs/releases/v1.15.139.md) are a test-only stabilization release: migration/backup export test fakes for `_records_from_jsonl_log` now accept the `snapshot_bounds` keyword introduced in 1.15.138, and the slow-delta projection maintenance deadline test drives its embedder deterministically instead of relying on wall-clock timing, so the full suite passes under parallel shard CPU load. Production behavior and recall-quality thresholds are unchanged.
 
