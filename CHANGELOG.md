@@ -1,3 +1,10 @@
+## [1.15.139] - 2026-12-21
+
+### Fixed
+- **Test-only stabilization of the sharded full suite** (no production behavior change):
+  - `tests/test_migration.py`: the `_records_from_jsonl_log` test fakes now accept `**kwargs`, matching the `snapshot_bounds` keyword argument added in 1.15.138; the production snapshot-bounds logic is untouched.
+  - `tests/test_projection_maintenance_deadline.py::test_slow_delta_checkpoints_resume_without_losing_pending_records`: replaced the fragile 0.12 s wall-clock race with a deterministic staged embedder (the first checkpoint's embeddings return immediately, later embeddings block until the deadline ends the pass), so the test asserts reliably that some but not all of the 8 records are checkpointed and the resumed pass completes the rest without losing pending records, even under 4-shard parallel CPU load. No production deadline or recall-quality threshold was changed.
+
 ## [1.15.138] - 2026-12-21
 
 ### Fixed

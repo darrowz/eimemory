@@ -364,7 +364,7 @@ def test_export_uses_all_authority_rows_when_journal_is_only_a_tail(tmp_path, mo
             runtime.store.append(record)
         old_source = RecordEnvelope.from_dict(records[0].to_dict())
         old_source.source_id = 'former-source'
-        monkeypatch.setattr(migration_helpers, '_records_from_jsonl_log', lambda path: [records[-1],old_source])
+        monkeypatch.setattr(migration_helpers, '_records_from_jsonl_log', lambda path, **kwargs: [records[-1],old_source])
         output = tmp_path / 'export.jsonl'
         assert export_records(runtime, output) == 3
         assert {(json.loads(line)['source_id'],json.loads(line)['record_id'])
@@ -408,7 +408,7 @@ def test_large_export_paginates_authority_without_rebuilding_ingestion_fixture(t
         return records[offset:offset + min(limit,200)]
 
     runtime = SimpleNamespace(store=SimpleNamespace(list_records=page,log=SimpleNamespace(path=None)))
-    monkeypatch.setattr(migration_helpers,'_records_from_jsonl_log',lambda path: records[-200:])
+    monkeypatch.setattr(migration_helpers,'_records_from_jsonl_log',lambda path, **kwargs: records[-200:])
     target = tmp_path / 'large-export.jsonl'
     assert export_records(runtime,target) == 10005
     assert len(target.read_text().splitlines()) == 10005

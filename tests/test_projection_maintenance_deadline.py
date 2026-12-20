@@ -79,15 +79,27 @@ def test_slow_delta_checkpoints_resume_without_losing_pending_records(local, mon
     runtime = restore_runtime(local, monkeypatch)
     expected = {append(local, str(index)).record_id for index in range(8)}
     original = local.provider.embed
+    # Deadline-bounded delta checkpoints embed at most two records each
+    # (max_batch is capped at 1). Let the first checkpoint's embeddings return
+    # immediately so it is guaranteed to commit before the deadline regardless
+    # of CPU load, then block every later embedding until the test releases it,
+    # so the deadline deterministically ends the first pass mid-delta.
+    release_later = Event()
+    calls = {'count': 0}
 
-    def slow(texts, **kwargs):
-        sleep(0.035)
+    def staged(texts, **kwargs):
+        calls['count'] += 1
+        if calls['count'] > 2:
+            release_later.wait(5)
         return original(texts, **kwargs)
 
-    monkeypatch.setattr(local.provider, 'embed', slow)
+    monkeypatch.setattr(local.provider, 'embed', staged)
     started = monotonic()
-    first = restore.ensure_candidate_projection_restored(runtime, timeout_seconds=0.12)
-    assert monotonic() - started < 0.24
+    try:
+        first = restore.ensure_candidate_projection_restored(runtime, timeout_seconds=0.5)
+    finally:
+        release_later.set()
+    assert monotonic() - started < 1.0
     assert first['ok'] is False
     committed = projected_ids(local)
     assert committed and committed < expected
