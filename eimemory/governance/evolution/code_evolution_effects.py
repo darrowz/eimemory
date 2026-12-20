@@ -13,6 +13,7 @@ from dataclasses import dataclass
 from datetime import datetime, timedelta, timezone
 from hashlib import sha256
 import json
+import sqlite3
 import os
 from pathlib import Path, PurePosixPath
 import re
@@ -48,6 +49,22 @@ from eimemory.governance.release.deployment_receipt import (
 )
 from eimemory.models.records import ScopeRef
 from eimemory.storage.code_evolution_store import CodeEvolutionConflict, digest_json, utc_now
+
+
+class _CodeEvolutionLeaseLost(RuntimeError):
+    """Raised internally when a worker loses its transaction lease or cannot renew due to DB lock."""
+
+
+def _is_transient_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
+
+
+def _safe_get_transaction(store: Any, transaction_id: str) -> Mapping[str, Any] | None:
+    try:
+        return store.get_transaction(transaction_id)
+    except Exception:
+        return None
 
 
 from eimemory.config.trusted import (
@@ -251,15 +268,29 @@ class CodeEvolutionEffectOwner:
         candidate: CandidateMaterialization | None = None
         candidate_cleaned = False
         preserve_candidate_for_recovery = False
+        lease_owned = True
 
         def cleanup_candidate() -> None:
             nonlocal candidate_cleaned
+            if not lease_owned:
+                return
             if candidate is not None and not candidate_cleaned:
                 self.adapter.cleanup(candidate)
                 candidate_cleaned = True
 
         def heartbeat() -> None:
-            self.manager.renew_lease(transaction_id)
+            nonlocal lease_owned
+            try:
+                self.manager.renew_lease(transaction_id)
+            except CodeEvolutionConflict as exc:
+                lease_owned = False
+                raise _CodeEvolutionLeaseLost("code_evolution_lease_lost") from exc
+            except sqlite3.OperationalError as exc:
+                lease_owned = False
+                if _is_transient_sqlite_lock_error(exc):
+                    raise _CodeEvolutionLeaseLost("code_evolution_lease_renewal_db_locked") from exc
+                raise
+
         try:
             transaction = self.manager.store.get_transaction(transaction_id)
             if transaction is None:
@@ -540,7 +571,7 @@ class CodeEvolutionEffectOwner:
             if deployment.evidence.get("pending") is True:
                 return _deployment_pending(transaction_id, deployment.evidence, self.manager.store.get_transaction(transaction_id))
             if not deployment.ok or deployment.deployed_commit != candidate_commit or _HEX64.fullmatch(deployment.receipt_digest) is None:
-                result = self._rollback_after_deploy_failure(transaction_id, policy, deployment.evidence)
+                result = self._rollback_after_deploy_failure(transaction_id, policy, deployment.evidence, heartbeat=heartbeat)
                 cleanup_candidate()
                 return result
             deployment_payload = dict(transaction.get("payload") or {})
@@ -563,13 +594,25 @@ class CodeEvolutionEffectOwner:
             cleanup_candidate()
             auto_issue = _maybe_offer_next_policy(transaction, policy)
             return {"ok": True, "applied": True, "blocked_reason": "", "transaction_id": transaction_id, "transaction": transaction, "deployment_receipt_digest": deployment.receipt_digest, "observation_deadline": transaction["payload"]["observation_effective_deadline"], "next_policy_issue": auto_issue}
+        except _CodeEvolutionLeaseLost as exc:
+            lease_owned = False
+            return _blocked(transaction_id, str(exc), _safe_get_transaction(self.manager.store, transaction_id))
+        except CodeEvolutionConflict:
+            lease_owned = False
+            return _blocked(transaction_id, "code_evolution_lease_lost", _safe_get_transaction(self.manager.store, transaction_id))
+        except sqlite3.OperationalError as exc:
+            lease_owned = False
+            if _is_transient_sqlite_lock_error(exc):
+                return _blocked(transaction_id, "code_evolution_db_locked", None)
+            raise
         finally:
-            if not preserve_candidate_for_recovery:
+            if lease_owned and not preserve_candidate_for_recovery:
                 cleanup_candidate()
-            try:
-                self.manager.release_lease(transaction_id)
-            except CodeEvolutionConflict:
-                pass
+            if lease_owned:
+                try:
+                    self.manager.release_lease(transaction_id)
+                except (CodeEvolutionConflict, sqlite3.OperationalError):
+                    pass
 
     def _continue_post_commit(
         self,
@@ -817,6 +860,21 @@ class CodeEvolutionEffectOwner:
         )
 
         self.manager.acquire_lease(transaction_id)
+        lease_owned = True
+
+        def rollback_heartbeat() -> None:
+            nonlocal lease_owned
+            try:
+                self.manager.renew_lease(transaction_id)
+            except CodeEvolutionConflict as exc:
+                lease_owned = False
+                raise _CodeEvolutionLeaseLost("code_evolution_lease_lost") from exc
+            except sqlite3.OperationalError as exc:
+                lease_owned = False
+                if _is_transient_sqlite_lock_error(exc):
+                    raise _CodeEvolutionLeaseLost("code_evolution_lease_renewal_db_locked") from exc
+                raise
+
         try:
             transaction = self.manager.store.get_transaction(transaction_id)
             if transaction is None:
@@ -836,7 +894,7 @@ class CodeEvolutionEffectOwner:
                 self.runtime,
                 transaction=transaction,
                 policy=policy,
-                heartbeat=lambda: self.manager.renew_lease(transaction_id),
+                heartbeat=rollback_heartbeat,
             )
             if rollback.get("pending") is True:
                 return _deployment_pending(transaction_id, rollback, self.manager.store.get_transaction(transaction_id))
@@ -859,17 +917,29 @@ class CodeEvolutionEffectOwner:
                 _cleanup_recovered_worktree(transaction)
                 return {"ok": True, "applied": True, "status": "rolled_back_healthy", "transaction_id": transaction_id, "transaction": terminal}
             return _blocked(transaction_id, "code_evolution_rollback_state_unknown", terminal)
+        except _CodeEvolutionLeaseLost as exc:
+            lease_owned = False
+            return _blocked(transaction_id, str(exc), _safe_get_transaction(self.manager.store, transaction_id))
+        except CodeEvolutionConflict:
+            lease_owned = False
+            return _blocked(transaction_id, "code_evolution_lease_lost", _safe_get_transaction(self.manager.store, transaction_id))
+        except sqlite3.OperationalError as exc:
+            lease_owned = False
+            if _is_transient_sqlite_lock_error(exc):
+                return _blocked(transaction_id, "code_evolution_db_locked", None)
+            raise
         finally:
-            try:
-                self.manager.release_lease(transaction_id)
-            except CodeEvolutionConflict:
-                pass
+            if lease_owned:
+                try:
+                    self.manager.release_lease(transaction_id)
+                except (CodeEvolutionConflict, sqlite3.OperationalError):
+                    pass
 
-    def _rollback_after_deploy_failure(self, transaction_id: str, policy: Mapping[str, Any], deployment_evidence: Mapping[str, Any]) -> dict[str, Any]:
+    def _rollback_after_deploy_failure(self, transaction_id: str, policy: Mapping[str, Any], deployment_evidence: Mapping[str, Any], *, heartbeat: Callable[[], Any] | None = None) -> dict[str, Any]:
         from eimemory.governance.evolution.code_evolution_transaction import reconcile_rollback
 
         transaction = self.manager.begin_intent(transaction_id, step="rollback", intent_state="ROLLBACK_INTENT", input_data={"deployment_evidence_digest": digest_json(deployment_evidence)})
-        rollback = self.adapter.rollback(self.runtime, transaction=transaction, policy=policy, heartbeat=lambda: self.manager.renew_lease(transaction_id))
+        rollback = self.adapter.rollback(self.runtime, transaction=transaction, policy=policy, heartbeat=heartbeat or (lambda: self.manager.renew_lease(transaction_id)))
         if rollback.get("pending") is True:
             return _deployment_pending(transaction_id, rollback, self.manager.store.get_transaction(transaction_id))
         if not _candidate_release_landed(transaction, deployment_evidence):

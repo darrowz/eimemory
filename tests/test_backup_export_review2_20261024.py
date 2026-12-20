@@ -162,7 +162,7 @@ def test_pending_journal_rejects_backup_without_losing_previous_generation(tmp_p
             assert not sqlite.in_transaction
 
 
-def test_scope_move_on_another_connection_waits_for_export_snapshot(tmp_path, monkeypatch):
+def test_scope_move_on_another_connection_does_not_block_and_preserves_snapshot(tmp_path, monkeypatch):
     root = tmp_path / "runtime"
     with closing(Runtime.create(root=root)) as runtime, closing(Runtime.create(root=root)) as writer:
         record = add_record(runtime)
@@ -183,7 +183,9 @@ def test_scope_move_on_another_connection_waits_for_export_snapshot(tmp_path, mo
                 yield from native(value)
                 pending.append(pool.submit(move))
                 assert started.wait(timeout=5)
-                assert not finished.wait(timeout=0.15)
+                # Export uses a read-only WAL snapshot (never BEGIN IMMEDIATE),
+                # so concurrent writers must commit immediately without blocking.
+                assert finished.wait(timeout=5)
 
             monkeypatch.setattr(helper, "_records_from_sqlite", paused_reader)
             target = tmp_path / "snapshot"
@@ -191,6 +193,41 @@ def test_scope_move_on_another_connection_waits_for_export_snapshot(tmp_path, mo
             pending[0].result(timeout=5)
         assert json.loads(target.read_text())["scope"]["workspace_id"] == previous.workspace_id
         assert runtime.store.get_by_id(record.record_id, scope=previous, exact_scope=True) is None
+
+
+def test_backup_create_does_not_hold_sqlite_write_lock_during_export(tmp_path, monkeypatch):
+    import sqlite3 as _sqlite3
+
+    root = tmp_path / "runtime"
+    with closing(Runtime.create(root=root)) as runtime:
+        add_record(runtime, 1)
+        add_record(runtime, 2)
+        db_path = root / "state" / "eimemory.sqlite"
+        assert db_path.is_file()
+        native = helper._records_from_sqlite
+        writer_committed = Event()
+
+        def reader_with_concurrent_writer(value):
+            for rec in native(value):
+                if not writer_committed.is_set():
+                    conn = _sqlite3.connect(str(db_path), timeout=0.2)
+                    try:
+                        conn.execute("BEGIN IMMEDIATE")
+                        conn.rollback()
+                    finally:
+                        conn.close()
+                    writer_committed.set()
+                yield rec
+
+        monkeypatch.setattr(helper, "_records_from_sqlite", reader_with_concurrent_writer)
+        target = tmp_path / "backup_dir"
+        target.mkdir()
+        created = helper.backup_create(runtime, target)
+        assert created["ok"] is True
+        assert writer_committed.is_set()
+        verified = helper.backup_verify(target)
+        assert verified["ok"] is True
+        assert verified["record_count"] == 2
 
 
 def test_late_duplicate_scope_move_does_not_retire_a_newer_return_move(tmp_path):

@@ -724,3 +724,27 @@ def test_autonomous_code_opportunity_rejects_stale_proposal_with_same_transactio
         assert transaction_report["terminal_receipt"]["outcome"] == "aborted_no_external_effect"
     finally:
         runtime.close()
+
+
+def test_lease_renewal_retries_sqlite_busy_with_bounded_backoff(monkeypatch) -> None:
+    manager = object.__new__(CodeEvolutionTransactionManager)
+    calls = []
+    slept = []
+
+    def renew(transaction_id, *, owner, now):
+        calls.append((transaction_id, owner, now))
+        if len(calls) < 4:
+            raise sqlite3.OperationalError("database is busy")
+        return {"transaction_id": transaction_id, "lease_owner": owner}
+
+    manager.store = SimpleNamespace(renew_lease=renew)
+    manager.owner_id = "owner"
+    manager._now = lambda: f"time-{len(calls)}"
+    monkeypatch.setattr(
+        "eimemory.governance.evolution.code_evolution_transaction.time.sleep",
+        lambda seconds: slept.append(seconds),
+    )
+
+    assert manager.renew_lease("tx") == {"transaction_id": "tx", "lease_owner": "owner"}
+    assert len(calls) == 4
+    assert slept == [1.0, 2.0, 4.0]

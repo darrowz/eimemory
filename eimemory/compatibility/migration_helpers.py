@@ -6,6 +6,7 @@ import json
 import os
 import sqlite3
 import tempfile
+import threading
 from pathlib import Path
 from typing import Iterable
 from uuid import uuid4
@@ -514,6 +515,9 @@ def _candidate_payload(
     }
 
 
+_EXPORT_SNAPSHOT_READER = threading.local()
+
+
 def _iter_runtime_records(runtime: Runtime, *, scratch_directory: Path | None = None) -> Iterable[RecordEnvelope]:
     log_path = getattr(getattr(runtime.store, "log", None), "path", None)
     # A compacted/rotated journal can contain only the recent tail. Enumerate
@@ -530,14 +534,18 @@ def _iter_runtime_records(runtime: Runtime, *, scratch_directory: Path | None = 
             connection.executescript('''PRAGMA journal_mode=OFF; PRAGMA synchronous=OFF;
                 PRAGMA cache_size=-4096; PRAGMA temp_store=FILE;
                 CREATE TABLE export_records(position INTEGER PRIMARY KEY,key TEXT UNIQUE,payload TEXT NOT NULL);''')
-            with _export_store_snapshot(runtime.store):
+            # Pin a read-only WAL snapshot for SQLite reads and capture the
+            # corresponding JSONL segment byte bounds at the same instant.
+            # Release the WAL read transaction before scanning JSONL so writers
+            # are never blocked by BEGIN IMMEDIATE during export.
+            with _export_store_snapshot(runtime.store) as jsonl_bounds:
                 for record in _records_from_sqlite(runtime):
                     connection.execute('''INSERT INTO export_records(key,payload) VALUES(?,?)
                         ON CONFLICT(key) DO UPDATE SET payload=excluded.payload''',
                         (_record_storage_key(record),json.dumps(record.to_dict(),ensure_ascii=False)))
-                for record in _records_from_jsonl_log(log_path):
-                    connection.execute('INSERT OR IGNORE INTO export_records(key,payload) VALUES(?,?)',
-                        (_record_storage_key(record),json.dumps(record.to_dict(),ensure_ascii=False)))
+            for record in _records_from_jsonl_log(log_path, snapshot_bounds=jsonl_bounds):
+                connection.execute('INSERT OR IGNORE INTO export_records(key,payload) VALUES(?,?)',
+                    (_record_storage_key(record),json.dumps(record.to_dict(),ensure_ascii=False)))
             connection.commit()
             for row in connection.execute('SELECT payload FROM export_records ORDER BY position'):
                 yield RecordEnvelope.from_dict(json.loads(row[0]))
@@ -545,49 +553,129 @@ def _iter_runtime_records(runtime: Runtime, *, scratch_directory: Path | None = 
             connection.close()
 
 
+def _snapshot_jsonl_bounds(path: Path | None) -> list[tuple[Path, int, int]] | None:
+    if path is None:
+        return None
+    log = JsonlLog(path, create_parent=False)
+    lock_path = log.path.with_name(f"{log.path.name}.lock")
+    bounds: list[tuple[Path, int, int]] = []
+    # Briefly acquire the journal lock only to stat segment boundaries on a
+    # complete-line boundary without racing with log rotation.
+    if lock_path.parent.exists():
+        with interprocess_lock(lock_path):
+            for segment in log.segment_paths():
+                if segment.exists():
+                    st = segment.stat()
+                    bounds.append((segment, int(st.st_ino), int(st.st_size)))
+    else:
+        for segment in log.segment_paths():
+            if segment.exists():
+                st = segment.stat()
+                bounds.append((segment, int(st.st_ino), int(st.st_size)))
+    return bounds
+
+
+def _resolve_snapshot_jsonl_paths(
+    bounds: list[tuple[Path, int, int]],
+) -> tuple[list[Path], dict[Path, int]]:
+    resolved_paths: list[Path] = []
+    max_bytes_by_path: dict[Path, int] = {}
+    for segment, expected_ino, expected_size in bounds:
+        chosen: Path | None = None
+        if segment.exists():
+            st = segment.stat()
+            if int(st.st_ino) == expected_ino and int(st.st_size) >= expected_size:
+                chosen = segment
+        if chosen is None and segment.parent.exists():
+            for candidate in segment.parent.iterdir():
+                if not candidate.is_file():
+                    continue
+                try:
+                    st = candidate.stat()
+                except OSError:
+                    continue
+                if int(st.st_ino) == expected_ino and int(st.st_size) >= expected_size:
+                    chosen = candidate
+                    break
+        if chosen is None:
+            raise ValueError("backup_journal_changed_during_export")
+        resolved_paths.append(chosen)
+        max_bytes_by_path[chosen] = expected_size
+    return resolved_paths, max_bytes_by_path
+
+
+def _drain_pending_exports(flush) -> None:
+    report = flush(limit=1000)
+    # Bound work by the backlog observed at entry; a continuously growing
+    # outbox must return a retryable failure instead of hanging a backup.
+    batches = (int(report["remaining"]) + 999) // 1000
+    for _ in range(batches):
+        if not report["remaining"]:
+            break
+        if not report["exported"]:
+            raise RuntimeError("backup_journal_exports_pending")
+        report = flush(limit=1000)
+    if report["remaining"]:
+        raise RuntimeError("backup_journal_exports_pending")
+
+
 @contextmanager
 def _export_store_snapshot(store):
-    """Pin SQL and its drained journal until the private export index is ready.
+    """Pin a read-only WAL snapshot and matching journal byte bounds.
 
-    Native writers enqueue their journal in the same SQL transaction. A write
-    reservation closes the race between draining that outbox and reading both
-    authorities; it is released before streaming the completed export to disk.
-    Minimal legacy readers without this native facade retain their read API.
+    Never holds BEGIN IMMEDIATE (a SQLite write lock) during record export,
+    so concurrent writers (extractors, vector sync, code-evolution leases) run
+    without blocking. Pending journal exports are drained before pinning the
+    read-only snapshot; if concurrent writers leave pending rows at snapshot
+    entry, bounded retries drain them or fail closed.
     """
     locked = getattr(store, "locked", None)
     flush = getattr(store, "flush_exports", None)
+    borrow_reader = getattr(store, "borrow_reader", None)
     if not callable(locked) or not callable(flush):
-        yield
+        yield None
         return
-    with locked() as sqlite:
-        if sqlite.in_transaction:
+    # Reject nested transactions on the caller's writer connection.
+    with locked() as writer_sqlite:
+        if writer_sqlite.in_transaction:
             raise RuntimeError("backup_requires_own_transaction")
-        report = flush(limit=1000)
-        # Bound work by the backlog observed at entry; a continuously growing
-        # outbox must return a retryable failure instead of hanging a backup.
-        batches = (int(report["remaining"]) + 999) // 1000
-        for _ in range(batches):
-            if not report["remaining"]:
-                break
-            if not report["exported"]:
-                raise RuntimeError("backup_journal_exports_pending")
-            report = flush(limit=1000)
-        if report["remaining"]:
-            raise RuntimeError("backup_journal_exports_pending")
-        sqlite.execute("BEGIN IMMEDIATE")
-        try:
-            if sqlite.pending_exports(limit=1):
-                raise RuntimeError("backup_journal_exports_pending")
-            yield
-        finally:
-            sqlite.rollback()
+    log_path = getattr(getattr(store, "log", None), "path", None)
+    max_attempts = 3
+    for attempt in range(max_attempts):
+        _drain_pending_exports(flush)
+        reader_cm = borrow_reader() if callable(borrow_reader) else locked()
+        with reader_cm as slot_or_sqlite:
+            sqlite = getattr(slot_or_sqlite, "store", slot_or_sqlite)
+            if sqlite.in_transaction:
+                raise RuntimeError("backup_requires_own_transaction")
+            # DEFERRED read transaction + SELECT pins a consistent WAL read
+            # snapshot without acquiring SQLite's write lock.
+            sqlite.execute("BEGIN")
+            try:
+                if sqlite.pending_exports(limit=1):
+                    if attempt + 1 >= max_attempts:
+                        raise RuntimeError("backup_journal_exports_pending")
+                    continue
+                jsonl_bounds = _snapshot_jsonl_bounds(log_path)
+                previous_reader = getattr(_EXPORT_SNAPSHOT_READER, "sqlite", None)
+                _EXPORT_SNAPSHOT_READER.sqlite = sqlite
+                try:
+                    yield jsonl_bounds
+                finally:
+                    _EXPORT_SNAPSHOT_READER.sqlite = previous_reader
+                return
+            finally:
+                if sqlite.in_transaction:
+                    sqlite.rollback()
 
 
 def _records_from_sqlite(runtime: Runtime) -> Iterable[RecordEnvelope]:
     batch_size = 100
     offset = 0
+    snapshot_sqlite = getattr(_EXPORT_SNAPSHOT_READER, "sqlite", None)
+    list_records = snapshot_sqlite.list_records if snapshot_sqlite is not None else runtime.store.list_records
     while True:
-        page = runtime.store.list_records(limit=batch_size, offset=offset)
+        page = list_records(limit=batch_size, offset=offset)
         if not page:
             break
         yield from page
@@ -595,14 +683,23 @@ def _records_from_sqlite(runtime: Runtime) -> Iterable[RecordEnvelope]:
         del page
 
 
-def _records_from_jsonl_log(path: Path | None) -> Iterable[RecordEnvelope]:
+def _records_from_jsonl_log(
+    path: Path | None,
+    *,
+    snapshot_bounds: list[tuple[Path, int, int]] | None = None,
+) -> Iterable[RecordEnvelope]:
     if path is None:
         return
     latest_by_key = {}
     operations = {}
     first_pass = hashlib.sha256()
     log = JsonlLog(path, create_parent=False)
-    for entry in log.scan_strict():
+    scan_paths: list[Path] | None = None
+    max_bytes_by_path: dict[Path, int] | None = None
+    if snapshot_bounds is not None:
+        scan_paths, max_bytes_by_path = _resolve_snapshot_jsonl_paths(snapshot_bounds)
+    entries1 = log.scan_strict() if snapshot_bounds is None else log.scan_strict(paths=scan_paths, max_bytes_by_path=max_bytes_by_path)
+    for entry in entries1:
         first_pass.update(_journal_entry_fingerprint(entry))
         if entry.operation_id:
             previous_digest = operations.get(entry.operation_id)
@@ -624,7 +721,8 @@ def _records_from_jsonl_log(path: Path | None) -> Iterable[RecordEnvelope]:
     wanted={value[:3]:(key,value[3]) for key,value in latest_by_key.items()}
     found=set()
     second_pass = hashlib.sha256()
-    for entry in log.scan_strict():
+    entries2 = log.scan_strict() if snapshot_bounds is None else log.scan_strict(paths=scan_paths, max_bytes_by_path=max_bytes_by_path)
+    for entry in entries2:
         second_pass.update(_journal_entry_fingerprint(entry))
         position=(str(entry.path),entry.line,entry.offset)
         expected=wanted.get(position)

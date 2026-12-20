@@ -39,6 +39,11 @@ CODE_EVOLUTION_TRANSACTION_SCHEMA = "code_evolution_transaction.v2"
 LEASE_OWNER_PREFIX = "eimemory-code-evolution"
 LEASE_RENEWAL_LOCK_RETRY_SECONDS = 240.0
 LEASE_RENEWAL_LOCK_RETRY_INTERVAL_SECONDS = 1.0
+
+
+def is_transient_sqlite_lock_error(exc: sqlite3.OperationalError) -> bool:
+    message = str(exc).lower()
+    return "locked" in message or "busy" in message
 FORWARD_EFFECT_STATES = frozenset(
     {
         "PATCH_VALIDATED",
@@ -744,6 +749,7 @@ class CodeEvolutionTransactionManager:
 
     def renew_lease(self, transaction_id: str) -> dict[str, Any]:
         deadline = time.monotonic() + LEASE_RENEWAL_LOCK_RETRY_SECONDS
+        attempt = 0
         while True:
             try:
                 return self.store.renew_lease(
@@ -753,12 +759,18 @@ class CodeEvolutionTransactionManager:
                 )
             except sqlite3.OperationalError as exc:
                 # Long-running protected gates can briefly hold SQLite's only
-                # writer slot. Preserve the same lease owner and retry only the
-                # transient lock condition; corruption and all other database
-                # failures remain fail-closed.
-                if "locked" not in str(exc).lower() or time.monotonic() >= deadline:
+                # writer slot. Preserve the same lease owner and retry only
+                # transient lock/busy conditions with bounded backoff;
+                # corruption and all other database failures remain fail-closed.
+                now = time.monotonic()
+                if not is_transient_sqlite_lock_error(exc) or now >= deadline:
                     raise
-                time.sleep(LEASE_RENEWAL_LOCK_RETRY_INTERVAL_SECONDS)
+                backoff = min(
+                    5.0,
+                    LEASE_RENEWAL_LOCK_RETRY_INTERVAL_SECONDS * (2 ** min(attempt, 4)),
+                )
+                attempt += 1
+                time.sleep(min(backoff, max(0.0, deadline - now)))
 
     def release_lease(self, transaction_id: str) -> dict[str, Any]:
         return self.store.release_lease(transaction_id, owner=self.owner_id, now=self._now())

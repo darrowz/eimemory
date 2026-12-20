@@ -85,6 +85,7 @@ def scan_jsonl_strict(
     paths: str | Path | Iterable[str | Path],
     *,
     max_row_bytes: int = DEFAULT_SEGMENT_MAX_BYTES,
+    max_bytes_by_path: dict[Path, int] | None = None,
 ) -> Iterator[JsonlScanEntry]:
     """Stream JSONL rows once and fail at the first malformed or forged row."""
 
@@ -100,11 +101,18 @@ def scan_jsonl_strict(
             if require_snapshot:
                 raise FileNotFoundError(f"JSONL segment disappeared: {path}")
             continue
+        byte_limit = None if max_bytes_by_path is None else max_bytes_by_path.get(path)
         with path.open("rb") as handle:
             line_number = 0
             offset = 0
             while True:
-                raw_line = handle.readline(row_limit + 1)
+                if byte_limit is not None:
+                    remaining = int(byte_limit) - offset
+                    if remaining <= 0:
+                        break
+                    raw_line = handle.readline(min(row_limit + 1, remaining))
+                else:
+                    raw_line = handle.readline(row_limit + 1)
                 if not raw_line:
                     break
                 line_number += 1
@@ -323,10 +331,16 @@ class JsonlLog:
         )
         return [*archived, *([self.path] if self.path.exists() else [])]
 
-    def scan_strict(self) -> Iterator[JsonlScanEntry]:
+    def scan_strict(
+        self,
+        *,
+        paths: Iterable[str | Path] | None = None,
+        max_bytes_by_path: dict[Path, int] | None = None,
+    ) -> Iterator[JsonlScanEntry]:
         return scan_jsonl_strict(
-            self.segment_paths(),
+            self.segment_paths() if paths is None else list(paths),
             max_row_bytes=self.max_segment_bytes,
+            max_bytes_by_path=max_bytes_by_path,
         )
 
     def resegment_oversized(self, *, force_cleanup: bool = False) -> dict:

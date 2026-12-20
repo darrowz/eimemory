@@ -1,3 +1,16 @@
+## [1.15.138] - 2026-12-21
+
+### Fixed
+- **Non-blocking WAL snapshot record export during backups** (`eimemory/compatibility/migration_helpers.py`, `eimemory/storage/jsonl.py`):
+  - `_export_store_snapshot()` no longer acquires `BEGIN IMMEDIATE` on the live SQLite database during record export, eliminating multi-minute write-lock starvation of concurrent writers (`l1-extract`, `vector-sync`, `code_evolution` lease heartbeats) during scheduled `eimemory-backup` runs.
+  - Pending journal exports are drained before pinning a pooled read-only WAL snapshot (`BEGIN` + `SELECT`), capturing point-in-time JSONL segment inode/byte bounds, and releasing the SQLite read transaction before scanning JSONL up to those bounds (`scan_jsonl_strict(..., max_bytes_by_path=...)`). Snapshot consistency across SQLite and JSONL is preserved while concurrent writers commit freely.
+  - Updated and added focused regression tests in `tests/test_backup_export_review2_20261024.py` proving concurrent writers do not block and backup snapshots remain consistent.
+- **Hardened `code_evolution` lease renewal and candidate worktree preservation** (`eimemory/governance/evolution/code_evolution_transaction.py`, `eimemory/governance/evolution/code_evolution_effects.py`):
+  - `CodeEvolutionTransactionManager.renew_lease()` now retries both `database is locked` and `database is busy` transient SQLite errors with bounded exponential backoff up to `LEASE_RENEWAL_LOCK_RETRY_SECONDS`.
+  - `CodeEvolutionEffectOwner.execute()` and `execute_rollback()` now handle lease loss (`CodeEvolutionConflict`) and exhausted transient SQLite lock errors cleanly as structured blocked outcomes (`code_evolution_lease_lost`, `code_evolution_lease_renewal_db_locked`, `code_evolution_db_locked`) instead of crashing uncaught.
+  - Candidate worktree cleanup in `finally` now strictly requires active lease ownership (`lease_owned`), so a worker that lost its lease or exited due to a DB lock never deletes the candidate worktree out from under a `learn-watch` takeover owner.
+  - Added focused unit tests in `tests/test_code_evolution_transactions.py` and `tests/test_code_evolution_effects.py`.
+
 ## [1.15.137] - 2026-12-21
 
 ### Fixed

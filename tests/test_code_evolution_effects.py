@@ -1433,3 +1433,93 @@ def test_commit_and_push_subprocess_error_fails_closed(tmp_path):
         assert tx2["current_state"] == "PUSH_INTENT"
     finally:
         runtime2.close()
+
+
+def test_lease_loss_and_db_lock_preserve_candidate_worktree(tmp_path, monkeypatch):
+    import sqlite3 as _sqlite3
+    from eimemory.storage.code_evolution_store import CodeEvolutionConflict
+
+    def make_consumer(mgr):
+        def consume(*, path, transaction_id, expected_digest, store):
+            material = {"transaction_id": transaction_id, "policy_digest": expected_digest}
+            authorization_digest = digest_json(material)
+            return {
+                "ok": True,
+                **mgr.store.consume_policy(
+                    transaction_id=transaction_id,
+                    policy_digest=expected_digest,
+                    authorization_receipt_digest=authorization_digest,
+                    payload={"authorization_material": material, "authorized_policy": _policy()},
+                ),
+            }
+        return consume
+
+    # Case 1: another worker took over the lease during verification heartbeat.
+    runtime1 = Runtime.create(root=tmp_path / "runtime-lease-lost")
+    try:
+        manager1 = _ready_manager(runtime1)
+        cleaned1 = []
+
+        class HeartbeatAdapter(_RecordingAdapter):
+            def verify(self, candidate, *, phase, argv, heartbeat):
+                heartbeat()
+                return super().verify(candidate, phase=phase, argv=argv, heartbeat=heartbeat)
+
+            def cleanup(self, candidate):
+                cleaned1.append(candidate.worktree_path)
+                super().cleanup(candidate)
+
+        adapter1 = HeartbeatAdapter(tmp_path / "candidate-lease-lost")
+        owner1 = CodeEvolutionEffectOwner(
+            runtime1,
+            owner_id="effect-worker-1",
+            adapter=adapter1,
+            policy_loader=_policy,
+            policy_consumer=make_consumer(manager1),
+        )
+        monkeypatch.setattr(
+            owner1.manager,
+            "renew_lease",
+            lambda _tx: (_ for _ in ()).throw(CodeEvolutionConflict("lease taken over")),
+        )
+        result1 = owner1.execute(TX_ID)
+        assert result1["ok"] is False
+        assert result1["blocked_reason"] == "code_evolution_lease_lost"
+        assert cleaned1 == []
+    finally:
+        runtime1.close()
+
+    # Case 2: exhausted SQLite database is locked during verification heartbeat.
+    runtime2 = Runtime.create(root=tmp_path / "runtime-db-locked")
+    try:
+        manager2 = _ready_manager(runtime2)
+        cleaned2 = []
+
+        class LockedHeartbeatAdapter(_RecordingAdapter):
+            def verify(self, candidate, *, phase, argv, heartbeat):
+                heartbeat()
+                return super().verify(candidate, phase=phase, argv=argv, heartbeat=heartbeat)
+
+            def cleanup(self, candidate):
+                cleaned2.append(candidate.worktree_path)
+                super().cleanup(candidate)
+
+        adapter2 = LockedHeartbeatAdapter(tmp_path / "candidate-db-locked")
+        owner2 = CodeEvolutionEffectOwner(
+            runtime2,
+            owner_id="effect-worker-2",
+            adapter=adapter2,
+            policy_loader=_policy,
+            policy_consumer=make_consumer(manager2),
+        )
+        monkeypatch.setattr(
+            owner2.manager,
+            "renew_lease",
+            lambda _tx: (_ for _ in ()).throw(_sqlite3.OperationalError("database is locked")),
+        )
+        result2 = owner2.execute(TX_ID)
+        assert result2["ok"] is False
+        assert result2["blocked_reason"] == "code_evolution_lease_renewal_db_locked"
+        assert cleaned2 == []
+    finally:
+        runtime2.close()
