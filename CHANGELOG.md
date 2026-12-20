@@ -1,5 +1,8 @@
 ## [1.15.133] - 2026-12-20
 
+### Fixed
+- **Deploy no longer fails on user control-plane units recorded as not installed** (`deploy/install_immutable_release.sh`): Current-user enrollment renders `zzzzzz-eimemory-user-control-plane.conf` only for units its registry records as installed, but the installer required that policy for every discovered `eimemory-*.service` unit file. On a host where an optional unit such as the disabled console exists but is recorded `installed: false`, deployment stopped with `user_control_plane_commit=missing`. Such units are now skipped (`skipped_not_installed`); a missing policy for any installed unit stays fatal.
+
 ### Added
 - **User-mode managed incident authority enablement** (`deploy/enable_user_managed_authority.py`): Auditable, CAS-protected, backed-up enablement of managed incident authority for current-user enrolled Runtime Managers, closing `managed_knowledge_checkpoint` `manager_managed_authority_not_enabled`.
 - **Controlled live-fire drill** (`eimemory learn code-evolution-live-fire-drill`): Real `patch -> push -> deploy -> observation -> rollback` exercise through the production code-evolution effect owner and managed Runtime Manager deployment jobs, using a provider-proposed comment-only canary change.

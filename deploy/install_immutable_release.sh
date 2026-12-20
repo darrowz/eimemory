@@ -1579,6 +1579,18 @@ _refresh_cli_runtime_identity_env() {
   fi
 }
 
+_user_control_plane_unit_recorded_uninstalled() {
+  local runtime_unit="$1" registry
+  [ "${EIMEMORY_CONTROL_PLANE:-}" = "user" ] || return 1
+  registry="${XDG_CONFIG_HOME:-$SERVICE_HOME/.config}/eimemory/control-plane/runtime-manager.v1.json"
+  [ -f "$registry" ] && [ ! -L "$registry" ] || return 1
+  "$PYTHON_BIN" -I -B -c 'import json,sys
+registry=json.load(open(sys.argv[1],encoding="utf-8"))
+units=registry.get("units")
+item=units.get(sys.argv[2]) if isinstance(units,dict) else None
+sys.exit(0 if isinstance(item,dict) and item.get("installed") is False else 1)' "$registry" "$runtime_unit" 2>/dev/null
+}
+
 _refresh_user_control_plane_commit() {
   local runtime_unit="$1"
   local target_commit="$2"
@@ -1593,6 +1605,15 @@ _refresh_user_control_plane_commit() {
       eimemory-*.service|*-gateway.service|hermes-gateway-*.service) ;;
       *) return 0 ;;
     esac
+    # A current-user enrollment renders the user control-plane policy only for
+    # units its registry records as installed. A unit file that exists but is
+    # recorded as not installed (for example a disabled optional console) has
+    # no policy to refresh; it receives one if it is ever installed. Any other
+    # missing policy stays fatal.
+    if _user_control_plane_unit_recorded_uninstalled "$runtime_unit"; then
+      echo "user_control_plane_commit=skipped_not_installed unit=$runtime_unit"
+      return 0
+    fi
     echo "user_control_plane_commit=missing unit=$runtime_unit" >&2
     return 2
   fi
