@@ -173,3 +173,4 @@ def _digest(value: Any) -> str:
 
 
 __all__ = ["SHADOW_SCHEMA", "build_l5_v3_shadow"]
+# controlled-live-fire-drill: c6e725e447f4
